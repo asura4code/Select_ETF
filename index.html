@@ -229,15 +229,6 @@
       text-overflow: ellipsis;
     }
 
-    .brand-sub {
-      margin: 0;
-      font-size: 11px;
-      color: var(--text-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
     .header-nav {
       display: none;
       align-items: center;
@@ -1848,7 +1839,6 @@
         </div>
         <div class="brand-text">
           <h1 class="brand-title">台股 ETF 量化監控</h1>
-          <p class="brand-sub">對決 0050 含息報酬 · KD 位階追蹤</p>
         </div>
       </div>
 
@@ -1931,6 +1921,11 @@
           <div class="kpi-value" id="kpiTotal">--</div>
           <div class="kpi-hint">同期勝過或平齊 0050</div>
         </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>平均年化報酬</span></div>
+          <div class="kpi-value accent" id="kpiAvgAnn">--%</div>
+          <div class="kpi-hint" id="kpiTopAnn">最高：--</div>
+        </div>
         <button type="button" class="kpi-card" id="kpiValueBtn">
           <div class="kpi-label"><span>🏆 布局價值</span><span>→</span></div>
           <div class="kpi-value emerald" id="kpiValue">--</div>
@@ -1941,11 +1936,6 @@
           <div class="kpi-value amber" id="kpiHeated">--</div>
           <div class="kpi-hint">K ≥ 85 留意追高</div>
         </button>
-        <div class="kpi-card">
-          <div class="kpi-label"><span>平均年化報酬</span></div>
-          <div class="kpi-value accent" id="kpiAvgAnn">--%</div>
-          <div class="kpi-hint" id="kpiTopAnn">最高：--</div>
-        </div>
       </div>
 
       <!-- Independent 0050 Benchmark Strip (Decision 2 Option A) -->
