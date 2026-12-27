@@ -1,0 +1,264 @@
+# -*- coding: utf-8 -*-
+"""Unit and numerical-parity tests for Select_ETF modular pipeline."""
+
+import importlib.util
+import json
+import math
+import unittest
+from unittest.mock import MagicMock, patch
+
+from src import config
+
+HAS_SCIENTIFIC = all(
+    importlib.util.find_spec(pkg) is not None
+    for pkg in ("numpy", "pandas", "requests")
+)
+
+
+class TestConfigHelpers(unittest.TestCase):
+    def test_strip_ticker_suffix(self):
+        self.assertEqual(config.strip_ticker_suffix("0050.TW"), "0050")
+        self.assertEqual(config.strip_ticker_suffix("009823.TWO"), "009823")
+        self.assertEqual(config.strip_ticker_suffix("00411A.TWO"), "00411A")
+        self.assertEqual(config.strip_ticker_suffix("00631L"), "00631L")
+
+    def test_market_from_symbol(self):
+        self.assertEqual(config.market_from_symbol("0050.TW"), "TWSE")
+        self.assertEqual(config.market_from_symbol("00989B.TWO"), "TPEx")
+
+    def test_excel_columns_exact_count(self):
+        self.assertEqual(len(config.EXCEL_COLUMNS), 25)
+        self.assertIn("平均成交金額", config.EXCEL_COLUMNS)
+        self.assertIn("成交金額", config.EXCEL_COLUMNS)
+        self.assertEqual(config.EXCEL_COLUMNS[0], "ticker")
+        self.assertEqual(config.EXCEL_COLUMNS[-1], "成交金額")
+
+    def test_taipei_timezone_offset(self):
+        now_tw = config.taipei_now()
+        self.assertEqual(now_tw.utcoffset().total_seconds(), 8 * 3600)
+
+
+@unittest.skipUnless(HAS_SCIENTIFIC, "numpy/pandas/requests not installed in this environment")
+class TestPipelineWithScientificStack(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np
+        import pandas as pd
+        import requests
+
+        from src import fetcher, metrics, notifier
+
+        cls.np = np
+        cls.pd = pd
+        cls.requests = requests
+        cls.fetcher = fetcher
+        cls.metrics = metrics
+        cls.notifier = notifier
+
+    def test_apply_split_adjustment_preserves_amount(self):
+        df = self.pd.DataFrame(
+            {
+                "Open": [200.0, 50.0],
+                "High": [204.0, 52.0],
+                "Low": [196.0, 49.0],
+                "Close": [200.0, 51.0],
+                "Volume": [1000.0, 4000.0],
+                "Amount": [200000.0, 204000.0],
+                "Dividend": [4.0, 0.0],
+            },
+            index=["2025-06-17", "2025-06-18"],
+        )
+        out = self.fetcher.apply_split_adjustment(df, "0050.TW")
+        # 1-for-4 split effective 2025-06-18
+        self.assertAlmostEqual(out.loc["2025-06-17", "Close"], 50.0)
+        self.assertAlmostEqual(out.loc["2025-06-17", "Volume"], 4000.0)
+        self.assertAlmostEqual(out.loc["2025-06-17", "Dividend"], 1.0)
+        # Amount MUST remain invariant
+        self.assertAlmostEqual(out.loc["2025-06-17", "Amount"], 200000.0)
+        self.assertAlmostEqual(out.loc["2025-06-18", "Close"], 51.0)
+
+    def test_calc_bollinger_20_matches_np_std_ddof0(self):
+        rng = self.np.random.default_rng(42)
+        close = 50.0 + self.np.cumsum(rng.normal(0.05, 1.0, size=120))
+        ma20, std20, lower = self.metrics.calc_bollinger_20(close, window=20)
+        expected_std = self.np.full(len(close), self.np.nan)
+        for i in range(19, len(close)):
+            expected_std[i] = self.np.std(close[i - 19 : i + 1])
+        self.np.testing.assert_allclose(std20, expected_std, rtol=1e-12, atol=1e-12, equal_nan=True)
+        self.np.testing.assert_allclose(lower, ma20 - 2.0 * expected_std, rtol=1e-12, atol=1e-12, equal_nan=True)
+
+    def test_calc_taiwan_kd_flat_price(self):
+        arr = self.np.full(20, 10.0)
+        k, d = self.metrics.calc_taiwan_kd(arr, arr, arr)
+        self.assertTrue(self.np.isnan(k[7]))
+        self.assertAlmostEqual(k[8], 50.0)
+        self.assertAlmostEqual(k[-1], 50.0)
+        self.assertAlmostEqual(d[-1], 50.0)
+
+    def test_vectorized_backtest_matches_reference_nested_loop(self):
+        rng = self.np.random.default_rng(7)
+        n = 250
+        close = 20.0 + self.np.cumsum(rng.normal(0.03, 0.4, size=n))
+        close = self.np.maximum(close, 5.0)
+        dividend = self.np.where(self.np.arange(n) % 45 == 10, 0.35, 0.0)
+        buy = (rng.random(n) < 0.25).astype(int)
+        sell = (rng.random(n) < 0.12).astype(int)
+
+        # Reference nested loop matching original ETF_Model_雲端版.py logic
+        records = []
+        for i in range(n):
+            if buy[i] == 1:
+                future_sells = [j for j in range(i + 1, n) if sell[j] > 0]
+                if not future_sells:
+                    continue
+                j = future_sells[0]
+                sub_c = close[i : j + 1]
+                sub_d = dividend[i : j + 1]
+                sub_b = buy[i : j + 1]
+                vols = (1.0 / sub_c) * sub_b
+                vol_ttl = self.np.cumsum(vols)
+                val_dvd = sub_d * vol_ttl
+                buy_cnt = int(sub_b.sum())
+                if buy_cnt > 0:
+                    rt = (sub_c[-1] * vol_ttl[-1] + val_dvd.sum()) / buy_cnt - 1.0
+                    records.append((rt, j - i + 1))
+
+        got = self.metrics.run_overlapping_backtest(close, dividend, buy, sell)
+        self.assertIsNotNone(got)
+        rts = self.np.array([r[0] for r in records])
+        durs = self.np.array([r[1] for r in records])
+        self.assertEqual(got["進場次數"], len(records))
+        self.assertEqual(got["總進場期間"], int(durs.sum()))
+        self.assertAlmostEqual(got["勝率(%)"], round(float(self.np.sum(rts > 0)) / len(rts) * 100, 2), places=2)
+        self.assertAlmostEqual(got["總報酬率(%)"], round(float(rts.sum()) * 100, 2), places=2)
+        self.assertAlmostEqual(got["平均報酬率(%)"], round(float(rts.sum()) * 100 / len(rts), 2), places=2)
+        self.assertAlmostEqual(got["最大報酬率(%)"], round(float(rts.max()) * 100, 2), places=2)
+        self.assertAlmostEqual(got["最小報酬率(%)"], round(float(rts.min()) * 100, 2), places=2)
+
+    def test_single_point_failure_raises_market_list_error(self):
+        fake_session = MagicMock()
+        with patch.object(self.fetcher, "fetch_twse_etf_list", return_value=[{"證券代號": "0050.TW", "證券名稱": "元大台灣50"}]), \
+             patch.object(self.fetcher, "fetch_tpex_etf_list", side_effect=RuntimeError("TPEx timeout")):
+            with self.assertRaises(self.fetcher.MarketListFetchError) as ctx:
+                self.fetcher.fetch_all_etf_tickers(fake_session)
+        self.assertEqual(ctx.exception.failed_sources, ["TPEx"])
+
+    def test_notifier_template_b_and_escaping_and_chunking(self):
+        df = self.pd.DataFrame(
+            [
+                {
+                    "ticker": "貝萊德A級公司債",
+                    "price": 15.10,
+                    "K值": 20.11,
+                    "評分": 2,
+                    "報酬差": 0.1474,
+                    "勝率(%)": 90.0,
+                    "平均成交金額": 7058631.0,
+                    "年化報酬率": 54.17,
+                },
+                {
+                    "ticker": "群益S&P500",
+                    "price": 10.40,
+                    "K值": 85.23,
+                    "評分": 2,
+                    "報酬差": 0.1289,
+                    "勝率(%)": 100.0,
+                    "平均成交金額": 15590318.0,
+                    "年化報酬率": math.nan,
+                },
+            ],
+            index=["00991B.TW", "009823.TWO"],
+        )
+        msgs = self.notifier.build_daily_messages(df, None, None, "2026-12-26")
+        self.assertEqual(len(msgs), 1)
+        text = msgs[0]
+        self.assertNotIn(".TW", text)
+        self.assertNotIn(".TWO", text)
+        self.assertIn("群益S&amp;P500", text)
+        self.assertIn("00991B", text)
+        self.assertIn("🏆 <b>布局價值（1 檔）</b>", text)
+        self.assertIn("🔥 <b>位階升溫（1 檔）</b>", text)
+        # NaN annualized return must format cleanly without raising
+        self.assertIn("年化 <b>-</b>", text)
+
+        # Heated=0 still keeps header
+        msgs_no_heat = self.notifier.build_daily_messages(df.iloc[:1], None, None, "2026-12-26")
+        self.assertIn("🔥 <b>位階升溫（0 檔）</b>", msgs_no_heat[0])
+
+        # Test chunking under small max_len
+        big_msgs = self.notifier.build_daily_messages(df, None, None, "2026-12-26", max_len=160)
+        self.assertGreater(len(big_msgs), 1)
+        self.assertTrue(all(len(m) <= 160 for m in big_msgs))
+
+    def test_notifier_failure_alert_and_retry(self):
+        alert = self.notifier.build_failure_alert_message(
+            "2026-12-26", "抓取 TWSE/TPEx 清單", "TPEx timeout <504>"
+        )
+        self.assertIn("手動重新執行排程", alert)
+        self.assertIn("&lt;504&gt;", alert)
+        kb = self.notifier.build_failure_keyboard()
+        self.assertIn("inline_keyboard", kb)
+
+        resp_429 = MagicMock(status_code=429, text='{"ok":false}')
+        resp_429.json.return_value = {"ok": False, "error_code": 429, "description": "Too Many Requests", "parameters": {"retry_after": 0}}
+        resp_ok = MagicMock(status_code=200, text='{"ok":true}')
+        resp_ok.json.return_value = {"ok": True, "result": {"message_id": 77}}
+
+        sess = MagicMock()
+        sess.post.side_effect = [resp_429, resp_ok]
+        with patch("src.notifier.time.sleep"):
+            res = self.notifier.send_telegram_message("tok", "123", "hi", session=sess)
+        self.assertTrue(res.get("ok"))
+        self.assertEqual(res["result"]["message_id"], 77)
+        self.assertEqual(sess.post.call_count, 2)
+
+        # Missing credentials short-circuit cleanly
+        missing = self.notifier.send_telegram_message("", "123", "hi", session=sess)
+        self.assertFalse(missing.get("ok"))
+
+    def test_build_frontend_payload_strict_json_and_0050_rule(self):
+        df = self.pd.DataFrame(
+            [
+                {
+                    "ticker": "元大台灣50",
+                    "price": 89.25,
+                    "K值": 30.0,  # Even with K<50, 0050.TW MUST NOT be in is_value!
+                    "評分": 2,
+                    "成立以來報酬": 1.0,
+                    "同期大盤報酬": 1.0,
+                    "報酬差": 0.0,
+                    "累計配息": 20.0,
+                    "平均成交金額": 6710519807.0,
+                    "成交金額": 6710519807.0,
+                    "進場次數": 500,
+                    "勝率(%)": 90.0,
+                    "平均報酬率(%)": 2.27,
+                    "總報酬率(%)": 1135.0,
+                    "年化報酬率": math.nan,
+                    "最大報酬率(%)": 10.0,
+                    "最小報酬率(%)": -5.0,
+                    "報酬差(%)": 5.0,
+                    "總進場期間": 5000,
+                    "平均持有期間": 10.0,
+                    "20dma": 88.0,
+                    "Lower_band": 84.0,
+                    "p_20dma": 1.014,
+                    "p_Lower_band": 1.062,
+                    "首次加入日期": "2026-12-26",
+                },
+            ],
+            index=["0050.TW"],
+        )
+        payload = self.metrics.build_frontend_payload(
+            df, None, None, updated_at_tw="2026-12-26 19:12", market_date="2026-12-26"
+        )
+        dumped = json.dumps(payload, allow_nan=False, ensure_ascii=False)
+        self.assertIn("0050", dumped)
+        self.assertFalse(payload["items"][0]["is_value"])
+        self.assertTrue(payload["items"][0]["is_benchmark"])
+        self.assertIsNotNone(payload["meta"]["benchmark_0050"])
+        self.assertIsNone(payload["items"][0]["annualized_return"])
+
+
+if __name__ == "__main__":
+    unittest.main()

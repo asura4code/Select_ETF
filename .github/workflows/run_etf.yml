@@ -2,49 +2,46 @@ name: Daily ETF Screening & Notification
 
 on:
   schedule:
-    # UTC 時間 04:26 對應台灣時間(UTC+8) 12:26 (每天)
-    - cron: '26 04 * * *'
+    # UTC 時間 04:26 對應台灣時間(UTC+8) 週一至週五 12:26
+    - cron: '26 04 * * 1-5'
   workflow_dispatch: # 允許在網頁介面隨時手動點擊觸發
+
+permissions:
+  contents: write
+
+concurrency:
+  group: etf-screening
+  cancel-in-progress: false
 
 jobs:
   run-screening:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: 簽出專案代碼 (Checkout)
         uses: actions/checkout@v4
 
-      # 使用 Micromamba / Conda 環境快速安裝已編譯好的 ta-lib
-      - name: 設定 Conda 與 Python 環境
-        uses: mamba-org/setup-micromamba@v1
+      - name: 設定 Python 環境與 pip 快取
+        uses: actions/setup-python@v5
         with:
-          environment-name: etf-env
-          create-args: >-
-            python=3.10
-            libta-lib
-            ta-lib
-          channels: conda-forge
+          python-version: '3.12'
+          cache: 'pip'
 
-      - name: 安裝專案其餘相依套件
-        shell: bash -el {0}
-        run: |
-          pip install --upgrade pip
-          # 安裝專案其餘套件（如果 requirements.txt 內有寫 ta-lib 會自動視為已安裝滿足）
-          pip install -r requirements.txt
+      - name: 安裝專案相依套件
+        run: pip install -r requirements.txt
 
       - name: 執行 ETF 模型運算與推播
-        shell: bash -el {0}
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           FM_DL_TOKEN: ${{ secrets.FM_DL_TOKEN }}
-        run: |
-          python ETF_Model_雲端版.py
+        run: python ETF_Model_雲端版.py
 
-      - name: 將更新後的 Excel 存回 GitHub
+      - name: 將更新後的 Excel 與 JSON 存回 GitHub
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add ETF動態清單.xlsx
-          # 檢查是否有檔案更新，若有變動才 commit，避免無更動時報錯
-          git diff --staged --quiet || (git commit -m "Auto-update ETF list [$(date +'%Y-%m-%d')]" && git push)
+          git add ETF動態清單.xlsx data/etf_latest.json
+          TODAY_TW=$(TZ='Asia/Taipei' date +'%Y-%m-%d')
+          git diff --staged --quiet || (git commit -m "Auto-update ETF list [${TODAY_TW}]" && git push)
