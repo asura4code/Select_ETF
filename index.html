@@ -1,916 +1,3286 @@
 <!DOCTYPE html>
-<html lang="zh-TW" class="dark">
+<html lang="zh-TW" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="台股 ETF 量化監控儀表板：定期定額含息報酬對決 0050、KD 位階監控、自選追蹤與回測健檢。">
+  <meta name="theme-color" content="#0b0f14" id="metaThemeColor">
   <title>台股 ETF 量化監控儀表板</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- SheetJS CDN (讀取 Excel) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            slate: {
-              850: '#151f32',
-              900: '#0f172a',
-              950: '#080d1a',
-            }
-          }
-        }
-      }
-    }
+    // Apply saved theme immediately before first paint to avoid flash
+    (function () {
+      try {
+        var saved = localStorage.getItem('select_etf_theme_v1');
+        var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f6f9' : '#0b0f14');
+      } catch (e) {}
+    })();
   </script>
   <style>
-    /* 隱藏原生滾動條但保持滾動能力 */
+    /* ============================================================
+       Design System Tokens (Dark Default + Light Mode)
+       ============================================================ */
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --radius-pill: 999px;
+
+      --header-h: 60px;
+      --bottom-nav-h: 64px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0f14;
+      --surface: #131922;
+      --surface-elevated: #18202c;
+      --surface-subtle: #0f141c;
+      --surface-hover: #1c2533;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.24);
+      --text: #eef2f6;
+      --text-secondary: #c0cad6;
+      --text-muted: #8b9bb0;
+      --text-faint: #64748b;
+
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.13);
+      --accent-strong: #0ea5e9;
+
+      --emerald: #34d399;
+      --emerald-soft: rgba(52, 211, 153, 0.12);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.13);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.13);
+      --gold: #facc15;
+      --gold-soft: rgba(250, 204, 21, 0.13);
+
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+      --header-bg: rgba(11, 15, 20, 0.86);
+      --backdrop: rgba(4, 7, 11, 0.68);
+      --skeleton-a: #151c26;
+      --skeleton-b: #1e2836;
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-elevated: #ffffff;
+      --surface-subtle: #edf1f6;
+      --surface-hover: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.17);
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #526277;
+      --text-faint: #6b7a90;
+
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.1);
+      --accent-strong: #0369a1;
+
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.1);
+      --amber: #b45309;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --rose: #be123c;
+      --rose-soft: rgba(225, 29, 72, 0.1);
+      --gold: #ca8a04;
+      --gold-soft: rgba(234, 179, 8, 0.14);
+
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.12);
+      --header-bg: rgba(243, 245, 248, 0.88);
+      --backdrop: rgba(15, 23, 42, 0.36);
+      --skeleton-a: #e7ecf2;
+      --skeleton-b: #f3f6fa;
+    }
+
+    /* ============================================================
+       Reset & Overflow Hygiene
+       ============================================================ */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color var(--transition), color var(--transition);
+    }
+
+    button, input, select {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-    /* 桌面版滾動條 */
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: #0f172a; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    /* ============================================================
+       App Shell: Header & Navigation
+       ============================================================ */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: var(--header-h);
+      background: var(--header-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
 
-    /* 表格第一欄凍結效果 (固定股票代號) */
-    .sticky-col {
+    .header-inner {
+      max-width: 1180px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-nav {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .header-nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+    }
+
+    .header-nav-btn:hover {
+      color: var(--text);
+    }
+
+    .header-nav-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .sync-chip {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .sync-chip.fallback {
+      color: var(--amber);
+      background: var(--amber-soft);
+      border-color: transparent;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      transition: background var(--transition), color var(--transition), transform 120ms ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    .icon-btn.spinning svg {
+      animation: spin 750ms linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Mobile Bottom Navigation */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      height: calc(var(--bottom-nav-h) + var(--safe-bottom));
+      padding: 6px 12px var(--safe-bottom);
+      background: var(--header-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .bottom-nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      border-radius: var(--radius-sm);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      position: relative;
+      transition: color var(--transition), background var(--transition);
+    }
+
+    .bottom-nav-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .nav-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background: var(--gold-soft);
+      color: var(--gold);
+      font-size: 10px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+    }
+
+    .bottom-nav-btn .nav-badge {
+      position: absolute;
+      top: 4px;
+      right: calc(50% - 26px);
+      min-width: 16px;
+      height: 16px;
+      font-size: 9px;
+    }
+
+    /* Main Container */
+    .main-container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 16px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 28px);
+    }
+
+    .tab-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      animation: panelFade 220ms ease;
+    }
+
+    @keyframes panelFade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Mobile meta status line */
+    .mobile-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 0 2px;
+      margin-bottom: 12px;
+    }
+
+    .mobile-meta-bar .fallback-tag {
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       Alert Banner (Watchlist Signal Reminder)
+       ============================================================ */
+    .watchlist-alert {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .watchlist-alert-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    .watchlist-alert-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .alert-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      transition: transform 120ms ease, background var(--transition);
+    }
+
+    .alert-pill:hover {
+      background: var(--surface-hover);
+      transform: translateY(-1px);
+    }
+
+    .alert-pill.value {
+      color: var(--emerald);
+      background: var(--emerald-soft);
+      border-color: transparent;
+    }
+
+    .alert-pill.heated {
+      color: var(--rose);
+      background: var(--rose-soft);
+      border-color: transparent;
+    }
+
+    /* ============================================================
+       KPI Strip & 0050 Benchmark Bar
+       ============================================================ */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-align: left;
+      transition: transform var(--transition), border-color var(--transition), background var(--transition);
+    }
+
+    button.kpi-card:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+      transform: translateY(-1px);
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--text);
+    }
+
+    .kpi-value.emerald { color: var(--emerald); }
+    .kpi-value.amber { color: var(--amber); }
+    .kpi-value.accent { color: var(--accent); }
+
+    .kpi-hint {
+      font-size: 11px;
+      color: var(--text-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Independent 0050 Benchmark Strip */
+    .benchmark-bar {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      text-align: left;
+      transition: border-color var(--transition), background var(--transition);
+    }
+
+    .benchmark-bar:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .benchmark-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .benchmark-id {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .benchmark-badge {
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .benchmark-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .benchmark-note {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .benchmark-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .bm-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .bm-label {
+      font-size: 10px;
+      color: var(--text-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bm-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* ============================================================
+       Sections & Cards
+       ============================================================ */
+    .section-block {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 0 2px;
+    }
+
+    .section-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .count-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+
+    .count-tag.emerald {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .count-tag.rose {
+      background: var(--rose-soft);
+      color: var(--rose);
+    }
+
+    .section-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    /* ETF Card */
+    .etf-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 15px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      cursor: pointer;
+      transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .etf-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+
+    .etf-card:active {
+      transform: scale(0.99);
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-identity {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .card-code-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 3px;
+    }
+
+    .ticker-code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: -0.01em;
+    }
+
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+
+    .status-tag.value {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .status-tag.heated {
+      background: var(--rose-soft);
+      color: var(--rose);
+    }
+
+    .status-tag.new {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .status-tag.bench {
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+
+    .ticker-name {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-price-block {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .price-text {
+      text-align: right;
+    }
+
+    .price-val {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .price-sub {
+      font-size: 10px;
+      color: var(--text-faint);
+      margin-top: 2px;
+      font-family: var(--font-mono);
+    }
+
+    .star-btn {
+      width: 32px;
+      height: 32px;
+      margin: -3px -5px 0 0;
+      border-radius: var(--radius-pill);
+      display: grid;
+      place-items: center;
+      color: var(--text-faint);
+      transition: background var(--transition), color var(--transition), transform 140ms ease;
+      flex-shrink: 0;
+    }
+
+    .star-btn:hover {
+      background: var(--surface-hover);
+      color: var(--gold);
+    }
+
+    .star-btn.active {
+      color: var(--gold);
+      background: var(--gold-soft);
+    }
+
+    .star-btn:active {
+      transform: scale(0.86);
+    }
+
+    /* KD 0-100 Visual Gauge */
+    .kd-meter {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .kd-meter-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+    }
+
+    .kd-meter-label {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .kd-meter-val {
+      font-family: var(--font-mono);
+      font-weight: 700;
+    }
+
+    .kd-meter-val.low { color: var(--emerald); }
+    .kd-meter-val.mid { color: var(--text-secondary); }
+    .kd-meter-val.warm { color: var(--amber); }
+    .kd-meter-val.hot { color: var(--rose); }
+
+    .kd-track {
+      position: relative;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .kd-track-zones {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      opacity: 0.28;
+    }
+
+    .kd-zone-low { width: 50%; background: var(--emerald); }
+    .kd-zone-mid { width: 35%; background: var(--text-faint); }
+    .kd-zone-hot { width: 15%; background: var(--rose); }
+
+    .kd-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      border-radius: var(--radius-pill);
+      transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .kd-fill.low { background: var(--emerald); }
+    .kd-fill.mid { background: var(--accent); }
+    .kd-fill.warm { background: var(--amber); }
+    .kd-fill.hot { background: var(--rose); }
+
+    .kd-track.large {
+      height: 9px;
+    }
+
+    /* Core Metrics Row */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 11px;
+      border-top: 1px solid var(--border);
+    }
+
+    .metric-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--text-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.25;
+    }
+
+    .metric-val.beat-emerald { color: var(--emerald); }
+    .metric-val.beat-accent { color: var(--accent); }
+    .metric-val.beat-amber { color: var(--amber); }
+
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-faint);
+      font-family: var(--font-mono);
+    }
+
+    /* Changes Summary */
+    .changes-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .changes-group-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .changes-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .change-pill {
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+    }
+
+    .change-pill.added {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .change-pill.removed {
+      background: var(--rose-soft);
+      color: var(--rose);
+    }
+
+    /* ============================================================
+       Explore Toolbar & Filters
+       ============================================================ */
+    .toolbar-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .toolbar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-faint);
+      pointer-events: none;
+      display: grid;
+      place-items: center;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 36px 0 38px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text);
+      transition: border-color var(--transition), background var(--transition);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-faint);
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-pill);
+      display: grid;
+      place-items: center;
+      color: var(--text-muted);
+      background: var(--surface-hover);
+    }
+
+    .view-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .view-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: background var(--transition), color var(--transition);
+    }
+
+    .view-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .filter-chip {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: all var(--transition);
+    }
+
+    .filter-chip:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .filter-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .chip-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.85;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .controls-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sort-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 34px;
+      padding: 0 4px 0 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .sort-select {
+      background: transparent;
+      border: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      padding-right: 4px;
+    }
+
+    .sort-select:focus {
+      outline: none;
+    }
+
+    .sort-dir-btn {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .adv-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: border-color var(--transition), background var(--transition);
+    }
+
+    .adv-toggle-btn:hover {
+      border-color: var(--border-strong);
+    }
+
+    .adv-badge {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .result-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .adv-panel {
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .field-select {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .reset-row {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .text-btn {
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      transition: color var(--transition), background var(--transition);
+    }
+
+    .text-btn:hover {
+      color: var(--text);
+      background: var(--surface-hover);
+    }
+
+    .cta-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-strong);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      transition: filter var(--transition), transform 120ms ease;
+    }
+
+    .cta-btn:hover { filter: brightness(1.08); }
+    .cta-btn:active { transform: scale(0.97); }
+
+    /* ============================================================
+       Table View (Independent Horizontal Scroll Container)
+       ============================================================ */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .table-hint {
+      padding: 8px 14px;
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+      font-size: 12.5px;
+    }
+
+    .data-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      cursor: pointer;
+      user-select: none;
+      transition: color var(--transition);
+    }
+
+    .data-table thead th:hover {
+      color: var(--text);
+    }
+
+    .data-table thead th.left { text-align: left; }
+    .data-table thead th.center { text-align: center; }
+
+    .data-table tbody td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      vertical-align: middle;
+    }
+
+    .data-table tbody tr {
+      cursor: pointer;
+      transition: background var(--transition);
+    }
+
+    .data-table tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .data-table tbody tr:hover {
+      background: var(--surface-hover);
+    }
+
+    .data-table .sticky-col {
       position: sticky;
       left: 0;
-      background-color: #0f172a;
-      z-index: 10;
+      z-index: 1;
+      text-align: left;
+      background: var(--surface);
+      box-shadow: 1px 0 0 var(--border);
     }
-    thead .sticky-col {
-      background-color: #080d1a;
-      z-index: 20;
+
+    .data-table thead th.sticky-col {
+      z-index: 3;
+      background: var(--surface-subtle);
+    }
+
+    .data-table tbody tr:hover td.sticky-col {
+      background: var(--surface-hover);
+    }
+
+    .tbl-name-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tbl-title {
+      font-weight: 700;
+      color: var(--text);
+      font-size: 12.5px;
+    }
+
+    .tbl-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .sort-arrow {
+      color: var(--accent);
+      margin-left: 2px;
+    }
+
+    /* ============================================================
+       Empty State & Skeleton Loading
+       ============================================================ */
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 36px 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-muted);
+    }
+
+    .empty-state-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .empty-state-desc {
+      font-size: 12.5px;
+      margin: 0;
+      max-width: 320px;
+      line-height: 1.5;
+    }
+
+    .skeleton {
+      border-radius: var(--radius-md);
+      background: linear-gradient(90deg, var(--skeleton-a) 25%, var(--skeleton-b) 50%, var(--skeleton-a) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.25s infinite linear;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    .skeleton-kpi { height: 86px; }
+    .skeleton-card { height: 184px; }
+
+    /* ============================================================
+       Watchlist Summary Strip
+       ============================================================ */
+    .watchlist-summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ws-stats {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       Bottom Sheet (Mobile) / Right Drawer (Desktop)
+       ============================================================ */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: var(--backdrop);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .detail-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 70;
+      max-height: 88vh;
+      background: var(--surface);
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35);
+      transform: translateY(100%);
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), visibility 280ms ease;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .detail-sheet.open {
+      transform: translateY(0);
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .sheet-grab {
+      width: 40px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border-strong);
+      margin: 10px auto 4px;
+      flex-shrink: 0;
+    }
+
+    .sheet-header {
+      padding: 12px 18px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .sheet-title-wrap {
+      min-width: 0;
+    }
+
+    .sheet-code-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .sheet-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .sheet-price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .sheet-price {
+      font-family: var(--font-mono);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .sheet-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .sheet-body {
+      padding: 16px 18px calc(20px + var(--safe-bottom));
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .sheet-section-title {
+      margin: 0 0 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
+    .kd-scale-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-faint);
+      margin-top: 4px;
+    }
+
+    .compare-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .compare-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .compare-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .compare-track {
+      height: 8px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .compare-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+    }
+
+    .compare-fill.base {
+      background: var(--text-faint);
+    }
+
+    .compare-fill.neg {
+      background: var(--rose);
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .detail-cell {
+      background: var(--surface-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .detail-label {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .detail-val {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .detail-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-faint);
+    }
+
+    .sheet-links {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .sheet-link-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 40px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+      transition: background var(--transition), border-color var(--transition);
+    }
+
+    .sheet-link-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .sheet-link-btn.primary {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 16px);
+      transform: translate(-50%, 16px);
+      z-index: 90;
+      padding: 10px 16px;
+      border-radius: var(--radius-pill);
+      background: var(--text);
+      color: var(--bg);
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Footer */
+    .app-footer {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 8px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 18px);
+      font-size: 11px;
+      color: var(--text-faint);
+      text-align: center;
+    }
+
+    /* ============================================================
+       Responsive Breakpoints (Mobile-First)
+       ============================================================ */
+    @media (min-width: 640px) {
+      .cards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .adv-panel {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .detail-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .table-hint {
+        display: none;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .header-nav {
+        display: inline-flex;
+      }
+      .sync-chip {
+        display: inline-flex;
+      }
+      .mobile-meta-bar {
+        display: none;
+      }
+      .bottom-nav {
+        display: none;
+      }
+      .main-container {
+        padding: 24px 24px 28px;
+      }
+      .app-footer {
+        padding: 12px 24px 28px;
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .toast {
+        bottom: 24px;
+      }
+      /* Right-side drawer on desktop */
+      .detail-sheet {
+        left: auto;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        width: 440px;
+        max-height: 100vh;
+        border-radius: 20px 0 0 20px;
+        transform: translateX(100%);
+      }
+      .detail-sheet.open {
+        transform: translateX(0);
+      }
+      .sheet-grab {
+        display: none;
+      }
+    }
+
+    @media (min-width: 1024px) {
+      .cards-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .benchmark-bar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .benchmark-metrics {
+        padding-top: 0;
+        border-top: 0;
+        padding-left: 20px;
+        border-left: 1px solid var(--border);
+        min-width: 360px;
+      }
     }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500 selection:text-white pb-10">
+<body>
 
-  <!-- 頂部導航列 -->
-  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-2.5 sm:space-x-3 overflow-hidden">
-        <div class="p-1.5 sm:p-2 bg-gradient-to-tr from-cyan-600 to-blue-500 rounded-lg shadow-md shrink-0">
-          <i data-lucide="trending-up" class="w-4 h-4 sm:w-5 sm:h-5 text-white"></i>
+  <!-- Top Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+            <polyline points="16 7 22 7 22 13"></polyline>
+          </svg>
         </div>
-        <div class="truncate">
-          <div class="flex items-center gap-1.5 sm:gap-2">
-            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white truncate">台股 ETF 量化監控儀表板</h1>
-            <span class="text-[10px] px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono shrink-0">v8 雲端</span>
-          </div>
-          <p class="text-[10px] text-slate-400 truncate hidden sm:block">基準：0050 同期含息報酬 ｜ 策略：定期定額日日扣 + KD 位階評估</p>
+        <div class="brand-text">
+          <h1 class="brand-title">台股 ETF 量化監控</h1>
+          <p class="brand-sub">對決 0050 含息報酬 · KD 位階追蹤</p>
         </div>
       </div>
-      
-      <div class="flex items-center space-x-2 shrink-0">
-        <div id="statusIndicator" class="flex items-center space-x-1.5 text-[11px] text-slate-400">
-          <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="updateTimeText" class="hidden sm:inline">同步中...</span>
+
+      <!-- Desktop Segmented Navigation -->
+      <nav class="header-nav" aria-label="主要分頁">
+        <button type="button" class="header-nav-btn active" data-tab="overview" id="deskTab-overview">概覽</button>
+        <button type="button" class="header-nav-btn" data-tab="explore" id="deskTab-explore">探索</button>
+        <button type="button" class="header-nav-btn" data-tab="watchlist" id="deskTab-watchlist">
+          <span>自選</span>
+          <span class="nav-badge hidden" id="deskWatchBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <div class="sync-chip" id="syncChip">
+          <span id="syncStatusText">載入中...</span>
         </div>
-        <button onclick="loadExcelData()" class="p-1.5 sm:p-2 bg-slate-800/80 hover:bg-slate-700 active:scale-95 rounded-lg text-slate-300 hover:text-white transition" title="重新整理">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="切換深淺色模式" title="切換深淺色模式">
+          <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="themeIconMoon" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="refreshBtn" aria-label="重新整理資料" title="重新整理資料">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
+  <main class="main-container">
+    <div class="mobile-meta-bar">
+      <span id="mobileSyncText">資料同步中...</span>
+      <span id="mobileMarketDate" class="mono"></span>
+    </div>
 
-    <!-- 頂部分頁切換器 (整體概覽 / 候選清單) -->
-    <div class="flex items-center justify-between">
-      <div class="inline-flex items-center bg-slate-900 p-1 rounded-xl border border-slate-800 shadow-md w-full sm:w-auto">
-        <button onclick="setMainTab('overview')" id="mainTab-overview" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-white shadow transition flex items-center gap-2">
-          <i data-lucide="layout-dashboard" class="w-4 h-4 text-cyan-400"></i>
-          <span>整體概覽</span>
-        </button>
-        <button onclick="setMainTab('list')" id="mainTab-list" class="flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition flex items-center gap-2">
-          <i data-lucide="list-filter" class="w-4 h-4 text-cyan-400"></i>
-          <span>候選清單</span>
-        </button>
+    <!-- Skeleton Loading State -->
+    <div id="skeletonView" class="tab-panel" aria-live="polite" aria-label="資料載入中">
+      <div class="kpi-grid">
+        <div class="skeleton skeleton-kpi"></div>
+        <div class="skeleton skeleton-kpi"></div>
+        <div class="skeleton skeleton-kpi"></div>
+        <div class="skeleton skeleton-kpi"></div>
+      </div>
+      <div class="cards-grid">
+        <div class="skeleton skeleton-card"></div>
+        <div class="skeleton skeleton-card"></div>
+        <div class="skeleton skeleton-card"></div>
       </div>
     </div>
 
-    <!-- 分頁 1：整體概覽 (包含 4 大 KPI + 布局價值標的 + 位階升溫標的) -->
-    <div id="tabContent-overview" class="space-y-5 sm:space-y-7">
-      
-      <!-- 頂部 4 大 KPI 統計列 -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        <div class="bg-slate-900 border border-slate-800/80 rounded-xl p-3 sm:p-4 shadow-sm">
-          <div class="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs mb-1">
-            <span>候選標的數</span>
-            <i data-lucide="layers" class="w-3.5 h-3.5 text-slate-500"></i>
-          </div>
-          <div class="text-xl sm:text-2xl font-bold font-mono text-white" id="statTotalCount">--</div>
-          <div class="text-[10px] text-slate-500 mt-0.5 truncate">同期報酬勝過0050</div>
-        </div>
-        
-        <div class="bg-slate-900 border border-slate-800/80 rounded-xl p-3 sm:p-4 shadow-sm">
-          <div class="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs mb-1">
-            <span>平均年化報酬率</span>
-            <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-cyan-400"></i>
-          </div>
-          <div class="text-xl sm:text-2xl font-bold font-mono text-cyan-400" id="statAvgWinRate">--%</div>
-          <div class="text-[10px] text-slate-500 mt-0.5 truncate" id="statTopAnnual">最高：--</div>
-        </div>
+    <!-- Error State -->
+    <div id="errorView" class="empty-state hidden" role="alert">
+      <p class="empty-state-title">暫時無法載入 ETF 資料</p>
+      <p class="empty-state-desc" id="errorMessage">請檢查網路連線或稍後重試。</p>
+      <button type="button" class="cta-btn" id="retryBtn">重新載入</button>
+    </div>
 
-        <div class="bg-slate-900 border border-emerald-900/30 rounded-xl p-3 sm:p-4 shadow-sm bg-gradient-to-br from-slate-900 to-emerald-950/20">
-          <div class="flex items-center justify-between text-emerald-400 text-[11px] sm:text-xs mb-1">
-            <span>🏆 布局價值檔數</span>
-            <i data-lucide="target" class="w-3.5 h-3.5 text-emerald-400"></i>
-          </div>
-          <div class="text-xl sm:text-2xl font-bold font-mono text-emerald-400" id="statValueCount">--</div>
-          <div class="text-[10px] text-slate-500 mt-0.5 truncate"> K值 &lt; 50 且 勝0050 &gt; 10% </div>
+    <!-- TAB 1: Overview -->
+    <section id="panel-overview" class="tab-panel hidden" aria-label="整體概覽">
+      <!-- Watchlist Alert Banner -->
+      <div id="watchlistAlert" class="watchlist-alert hidden">
+        <div class="watchlist-alert-head">
+          <span>★</span>
+          <span id="watchlistAlertTitle">自選標的訊號提醒</span>
         </div>
+        <div class="watchlist-alert-list" id="watchlistAlertList"></div>
+      </div>
 
-        <div class="bg-slate-900 border border-amber-900/30 rounded-xl p-3 sm:p-4 shadow-sm bg-gradient-to-br from-slate-900 to-amber-950/20">
-          <div class="flex items-center justify-between text-amber-400 text-[11px] sm:text-xs mb-1">
-            <span>🔥 位階升溫檔數</span>
-            <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400"></i>
-          </div>
-          <div class="text-xl sm:text-2xl font-bold font-mono text-amber-400" id="statHeatedCount">--</div>
-          <div class="text-[10px] text-slate-500 mt-0.5 truncate">K值 ≥ 85 </div>
+      <!-- 4 KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label"><span>候選標的數</span></div>
+          <div class="kpi-value" id="kpiTotal">--</div>
+          <div class="kpi-hint">同期勝過或平齊 0050</div>
+        </div>
+        <button type="button" class="kpi-card" id="kpiValueBtn">
+          <div class="kpi-label"><span>🏆 布局價值</span><span>→</span></div>
+          <div class="kpi-value emerald" id="kpiValue">--</div>
+          <div class="kpi-hint">K &lt; 50 且勝 0050 ≥ 10%</div>
+        </button>
+        <button type="button" class="kpi-card" id="kpiHeatedBtn">
+          <div class="kpi-label"><span>🔥 位階升溫</span><span>→</span></div>
+          <div class="kpi-value amber" id="kpiHeated">--</div>
+          <div class="kpi-hint">K ≥ 85 留意追高</div>
+        </button>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>平均年化報酬</span></div>
+          <div class="kpi-value accent" id="kpiAvgAnn">--%</div>
+          <div class="kpi-hint" id="kpiTopAnn">最高：--</div>
         </div>
       </div>
 
-      <!-- 區塊 1：具有布局價值標的 (加上顯眼外框區分) -->
-      <section class="bg-slate-900 border-2 border-emerald-500/40 rounded-xl overflow-hidden shadow-xl shadow-emerald-950/20">
-        <div class="p-3.5 sm:p-5 border-b border-emerald-500/20 bg-emerald-950/10 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-          <div class="flex items-center space-x-2">
-            <div class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></div>
-            <h2 class="text-sm sm:text-base font-bold text-white tracking-wide">🏆 布局價值標的</h2>
-            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium" id="valueBadge">0 檔</span>
+      <!-- Independent 0050 Benchmark Strip (Decision 2 Option A) -->
+      <button type="button" class="benchmark-bar hidden" id="benchmarkBar" aria-label="檢視 0050 基準詳情">
+        <div class="benchmark-top">
+          <div class="benchmark-id">
+            <span class="benchmark-badge">基準參考</span>
+            <span class="mono" style="font-weight:700;color:var(--accent);" id="bmCode">0050</span>
+            <span class="benchmark-name" id="bmName">元大台灣50</span>
           </div>
-          <span class="text-[11px] text-slate-400">K值 &lt; 50 且 勝0050 &gt; 10% </span>
+          <span class="benchmark-note">獨立基準，不計入「布局價值」</span>
         </div>
-        <div id="valueCardsContainer" class="p-3.5 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-          <!-- 動態卡片渲染 -->
+        <div class="benchmark-metrics">
+          <div class="bm-item">
+            <span class="bm-label">現價</span>
+            <span class="bm-val" id="bmPrice">--</span>
+          </div>
+          <div class="bm-item">
+            <span class="bm-label">K值</span>
+            <span class="bm-val" id="bmK">--</span>
+          </div>
+          <div class="bm-item">
+            <span class="bm-label">年化報酬</span>
+            <span class="bm-val" id="bmAnn">--</span>
+          </div>
+          <div class="bm-item">
+            <span class="bm-label">勝率</span>
+            <span class="bm-val" id="bmWin">--</span>
+          </div>
         </div>
-      </section>
+      </button>
 
-      <!-- 區塊 2：位階升溫標的 (加上顯眼外框區分) -->
-      <section class="bg-slate-900 border-2 border-amber-500/40 rounded-xl overflow-hidden shadow-xl shadow-amber-950/20">
-        <div class="p-3.5 sm:p-5 border-b border-amber-500/20 bg-amber-950/10 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-          <div class="flex items-center space-x-2">
-            <div class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></div>
-            <h2 class="text-sm sm:text-base font-bold text-white tracking-wide">🔥 位階升溫標的</h2>
-            <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium" id="heatedBadge">0 檔</span>
+      <!-- Value Section -->
+      <div class="section-block">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">🏆 布局價值標的</h2>
+            <span class="count-tag emerald" id="valueCountTag">0 檔</span>
           </div>
-          <span class="text-[11px] text-slate-400">K值 ≥ 85，留意短線獲利調節或避免追高</span>
+          <span class="section-desc">K值 &lt; 50 且勝 0050 ≥ 10%</span>
         </div>
-        <div id="heatedCardsContainer" class="p-3.5 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-          <!-- 動態卡片渲染 -->
+        <div class="cards-grid" id="valueCards"></div>
+      </div>
+
+      <!-- Heated Section -->
+      <div class="section-block">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">🔥 位階升溫標的</h2>
+            <span class="count-tag rose" id="heatedCountTag">0 檔</span>
+          </div>
+          <span class="section-desc">K值 ≥ 85，留意短線調節或避免追高</span>
         </div>
-      </section>
+        <div class="cards-grid" id="heatedCards"></div>
+      </div>
 
-    </div>
+      <!-- Today's Changes (only shown when added or removed non-empty) -->
+      <div class="changes-card hidden" id="changesSection">
+        <div class="section-title-group">
+          <h2 class="section-title" style="font-size:15px;">✨ 今日名單異動</h2>
+        </div>
+        <div id="addedGroup" class="hidden">
+          <div class="changes-group-title" id="addedTitle">今日新增</div>
+          <div class="changes-pills" id="addedPills"></div>
+        </div>
+        <div id="removedGroup" class="hidden">
+          <div class="changes-group-title" id="removedTitle">今日移除</div>
+          <div class="changes-pills" id="removedPills"></div>
+        </div>
+      </div>
+    </section>
 
-    <!-- 分頁 2：候選清單 (獨立顯示完整 ETF 動態清單檢索) -->
-    <div id="tabContent-list" class="hidden">
-      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
-        <!-- 篩選與控制面板 -->
-        <div class="p-3.5 sm:p-5 border-b border-slate-800 space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <i data-lucide="layers" class="w-4 h-4 text-cyan-400"></i>
-              <h2 class="text-sm sm:text-base font-bold text-white">候選清單檢索</h2>
-              <span class="text-[11px] text-slate-400" id="filteredCountText">(共 0 檔)</span>
-            </div>
-
-            <!-- 視圖切換器 -->
-            <div class="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px]">
-              <button onclick="setViewMode('card')" id="viewBtn-card" class="px-2.5 py-1 rounded transition flex items-center gap-1">
-                <i data-lucide="grid" class="w-3.5 h-3.5"></i>
-                <span>卡片</span>
-              </button>
-              <button onclick="setViewMode('table')" id="viewBtn-table" class="px-2.5 py-1 rounded transition flex items-center gap-1">
-                <i data-lucide="table" class="w-3.5 h-3.5"></i>
-                <span>表格</span>
-              </button>
-            </div>
+    <!-- TAB 2: Explore -->
+    <section id="panel-explore" class="tab-panel hidden" aria-label="探索候選清單">
+      <div class="toolbar-card">
+        <div class="toolbar-top">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
+            <input type="search" id="searchInput" class="search-input" placeholder="搜尋代號或名稱..." autocomplete="off">
+            <button type="button" id="searchClearBtn" class="search-clear hidden" aria-label="清除搜尋">×</button>
           </div>
-
-          <!-- 1. 搜尋輸入框 -->
-          <div class="relative w-full sm:w-72">
-            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
-            <input type="text" id="searchInput" placeholder="搜尋代號 (如 0050) 或名稱..." 
-                   class="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition">
+          <div class="view-toggle" role="group" aria-label="檢視模式">
+            <button type="button" class="view-btn" id="viewCardBtn" data-view="card">卡片</button>
+            <button type="button" class="view-btn" id="viewTableBtn" data-view="table">表格</button>
           </div>
+        </div>
 
-          <!-- 2. 狀態標籤快捷列 (位於搜尋框下方、排序與進階條件按鈕上方) -->
-          <div class="flex items-center space-x-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
-            <button onclick="setFilter('all')" id="filterBtn-all" class="filter-btn shrink-0 px-3 py-1.5 rounded-lg bg-slate-800 text-white font-medium transition">全部</button>
-            <button onclick="setFilter('value')" id="filterBtn-value" class="filter-btn shrink-0 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition">🏆 布局價值</button>
-            <button onclick="setFilter('heated')" id="filterBtn-heated" class="filter-btn shrink-0 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition">🔥 位階升溫</button>
-            <button onclick="setFilter('score2')" id="filterBtn-score2" class="filter-btn shrink-0 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition">⭐ 勝 0050</button>
-          </div>
+        <div class="chip-row no-scrollbar" id="filterChips" role="group" aria-label="快速篩選">
+          <button type="button" class="filter-chip active" data-filter="all">全部 <span class="chip-count" id="chipCount-all">0</span></button>
+          <button type="button" class="filter-chip" data-filter="value">🏆 布局價值 <span class="chip-count" id="chipCount-value">0</span></button>
+          <button type="button" class="filter-chip" data-filter="heated">🔥 位階升溫 <span class="chip-count" id="chipCount-heated">0</span></button>
+          <button type="button" class="filter-chip" data-filter="watchlist">★ 自選 <span class="chip-count" id="chipCount-watchlist">0</span></button>
+          <button type="button" class="filter-chip hidden" data-filter="new" id="filterChip-new">✨ 今日新增 <span class="chip-count" id="chipCount-new">0</span></button>
+        </div>
 
-          <!-- 3. 欄位排序選單與進階條件按鈕 -->
-          <div class="flex items-center gap-2 flex-wrap">
-            <!-- 卡片與表格通用排序控制器 -->
-            <div class="flex items-center bg-slate-950 px-2 py-1.5 rounded-lg border border-slate-800 text-xs text-slate-300">
-              <i data-lucide="arrow-down-up" class="w-3.5 h-3.5 text-cyan-400 mr-1.5 shrink-0"></i>
-              <span class="text-slate-500 mr-1 hidden sm:inline">排序:</span>
-              <select id="sortSelect" onchange="handleSortSelect(this.value)" class="bg-transparent text-xs text-white focus:outline-none cursor-pointer pr-1">
-                <option value="平均報酬率(%)" class="bg-slate-900" selected>平均報酬率</option>
-                <option value="年化報酬率" class="bg-slate-900">年化報酬率</option>
-                <option value="price" class="bg-slate-900">現價</option>
-                <option value="K值" class="bg-slate-900">K值</option>
-                <option value="平均成交金額" class="bg-slate-900">月均金額</option>
-                <option value="進場次數" class="bg-slate-900">交易次數</option>
-                <option value="勝率(%)" class="bg-slate-900">勝率</option>
-                <option value="報酬差" class="bg-slate-900">勝大盤差</option>
-                <option value="首次加入日期" class="bg-slate-900">入選日</option>
-                <option value="code" class="bg-slate-900">代號</option>
+        <div class="controls-row">
+          <div class="controls-left">
+            <div class="sort-box">
+              <label for="sortSelect" class="sr-only">排序欄位</label>
+              <select id="sortSelect" class="sort-select">
+                <option value="avg_return">平均報酬率</option>
+                <option value="annualized_return">年化報酬率</option>
+                <option value="price">現價</option>
+                <option value="k">K值</option>
+                <option value="avg_turnover_20d">月均金額</option>
+                <option value="trades">交易次數</option>
+                <option value="win_rate">勝率</option>
+                <option value="excess_return">勝大盤差</option>
+                <option value="first_added_date">入選日</option>
+                <option value="display_code">代號</option>
               </select>
-              <button id="sortDirectionBtn" onclick="toggleSortDirection()" class="ml-1 p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-white transition flex items-center" title="切換升降冪">
-                <span id="sortDirectionText" class="text-[10px] font-mono font-semibold text-cyan-400">降冪 ▼</span>
-              </button>
+              <button type="button" id="sortDirBtn" class="sort-dir-btn" aria-label="切換排序方向">降冪 ▼</button>
             </div>
-
-            <!-- 進階篩選按鈕 -->
-            <button onclick="toggleAdvancedFilter()" id="advancedFilterToggleBtn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:border-slate-700 text-xs text-slate-300 hover:text-white transition">
-              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <button type="button" id="advToggleBtn" class="adv-toggle-btn" aria-expanded="false" aria-controls="advPanel">
               <span>進階條件</span>
-              <span id="activeFilterBadge" class="hidden w-2 h-2 rounded-full bg-cyan-400"></span>
+              <span class="adv-badge hidden" id="advBadge">0</span>
             </button>
           </div>
+          <span class="result-meta" id="exploreCountText">0 檔</span>
+        </div>
 
-          <!-- 進階條件下拉面板 (可折疊，支援多重過濾) -->
-          <div id="advancedFilterPanel" class="hidden pt-3 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <!-- 1. KD 位階條件 -->
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">KD 位階</label>
-              <select id="filterKD" onchange="renderListAndTable()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
-                <option value="all">不限</option>
-                <option value="20">K &lt; 20</option>
-                <option value="30">K &lt; 30</option>
-                <option value="40">K &lt; 40</option>
-              </select>
-            </div>
+        <div id="advPanel" class="adv-panel hidden">
+          <div class="field-group">
+            <label class="field-label" for="filterKD">KD 位階上限</label>
+            <select id="filterKD" class="field-select">
+              <option value="all">不限</option>
+              <option value="20">K &lt; 20</option>
+              <option value="30">K &lt; 30</option>
+              <option value="40">K &lt; 40</option>
+              <option value="50">K &lt; 50</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="filterExcess">勝大盤差門檻</label>
+            <select id="filterExcess" class="field-select">
+              <option value="all">不限</option>
+              <option value="0.2">≥ +20%</option>
+              <option value="0.5">≥ +50%</option>
+              <option value="1">≥ +100%</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="filterTrades">交易次數門檻</label>
+            <select id="filterTrades" class="field-select">
+              <option value="all">不限</option>
+              <option value="100">≥ 100 次</option>
+              <option value="300">≥ 300 次</option>
+              <option value="500">≥ 500 次</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="filterTurnover">月均金額（流動性）</label>
+            <select id="filterTurnover" class="field-select">
+              <option value="all">不限</option>
+              <option value="1000000">≥ 100 萬</option>
+              <option value="10000000">≥ 1,000 萬</option>
+              <option value="100000000">≥ 1 億</option>
+            </select>
+          </div>
+          <div class="reset-row">
+            <button type="button" class="text-btn" id="resetFiltersBtn">重置所有條件</button>
+          </div>
+        </div>
+      </div>
 
-            <!-- 2. 勝大盤差門檻 -->
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">勝大盤差門檻</label>
-              <select id="filterExcessRet" onchange="renderListAndTable()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
-                <option value="all">不限差額</option>
-                <option value="0.2">勝大盤 ≥ +20%</option>
-                <option value="0.5">勝大盤 ≥ +50%</option>
-                <option value="1">勝大盤 ≥ +100%</option>
-              </select>
-            </div>
+      <!-- Card View -->
+      <div id="exploreCards" class="cards-grid"></div>
 
-            <!-- 3. 交易次數門檻 -->
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">交易次數門檻</label>
-              <select id="filterTrades" onchange="renderListAndTable()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
-                <option value="all">不限次數</option>
-                <option value="100">≥ 100 次</option>
-                <option value="300">≥ 300 次</option>
-                <option value="500">≥ 500 次</option>
-              </select>
-            </div>
+      <!-- Table View -->
+      <div id="exploreTableWrap" class="table-wrap hidden">
+        <div class="table-hint">左右滑動檢視完整欄位 · 點選表頭排序 · 點選列檢視詳情</div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="sticky-col left" data-sort="display_code">名稱 / 代號<span class="sort-arrow" id="arrow-display_code"></span></th>
+                <th data-sort="price">現價<span class="sort-arrow" id="arrow-price"></span></th>
+                <th class="center" data-sort="k">K值<span class="sort-arrow" id="arrow-k"></span></th>
+                <th data-sort="avg_return">平均報酬率<span class="sort-arrow" id="arrow-avg_return"></span></th>
+                <th data-sort="annualized_return">年化報酬率<span class="sort-arrow" id="arrow-annualized_return"></span></th>
+                <th data-sort="avg_turnover_20d">月均金額<span class="sort-arrow" id="arrow-avg_turnover_20d"></span></th>
+                <th data-sort="trades">交易次數<span class="sort-arrow" id="arrow-trades"></span></th>
+                <th data-sort="win_rate">勝率<span class="sort-arrow" id="arrow-win_rate"></span></th>
+                <th data-sort="excess_return">勝大盤差<span class="sort-arrow" id="arrow-excess_return"></span></th>
+                <th class="center" data-sort="first_added_date">入選日<span class="sort-arrow" id="arrow-first_added_date"></span></th>
+                <th class="center">狀態</th>
+              </tr>
+            </thead>
+            <tbody id="exploreTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
-            <!-- 4. 月均金額 (流動性保護) -->
-            <div>
-              <label class="block text-[11px] text-slate-400 mb-1">月均金額 (流動性)</label>
-              <div class="flex items-center gap-1.5">
-                <select id="filterVol" onchange="renderListAndTable()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
-                  <option value="all">不限金額</option>
-                  <option value="1000000">≥ 100 萬</option>
-                  <option value="10000000">≥ 1,000 萬</option>
-                  <option value="100000000">≥ 1 億</option>
-                </select>
-                <button onclick="resetAllFilters()" class="shrink-0 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs transition" title="重設條件">
-                  重置
+    <!-- TAB 3: Watchlist -->
+    <section id="panel-watchlist" class="tab-panel hidden" aria-label="自選關注清單">
+      <div id="watchlistSummary" class="watchlist-summary hidden">
+        <div class="ws-stats">
+          <span id="wsTotalText">已收藏 0 檔</span>
+          <span class="status-tag value" id="wsValueTag">🏆 布局 0</span>
+          <span class="status-tag heated" id="wsHeatedTag">🔥 升溫 0</span>
+        </div>
+        <button type="button" class="text-btn" id="clearWatchlistBtn">清空自選</button>
+      </div>
+      <div id="watchlistCards" class="cards-grid"></div>
+      <div id="watchlistEmpty" class="empty-state hidden">
+        <p class="empty-state-title">尚未加入任何自選標的</p>
+        <p class="empty-state-desc">點擊卡片右上角的 ★ 即可收藏，自選清單儲存在本機瀏覽器，無需登入；當標的落入「布局價值」或「位階升溫」時會於概覽頂部提醒。</p>
+        <button type="button" class="cta-btn" id="goExploreBtn">前往探索標的</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    量化回測模型僅供研究參考，不構成投資建議。資料來源：TWSE / TPEx / FinMind / Yahoo Finance。
+  </footer>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="行動版底部導航">
+    <button type="button" class="bottom-nav-btn active" data-tab="overview" id="mobTab-overview">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+      </svg>
+      <span>概覽</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-tab="explore" id="mobTab-explore">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <span>探索</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-tab="watchlist" id="mobTab-watchlist">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+      </svg>
+      <span>自選</span>
+      <span class="nav-badge hidden" id="mobWatchBadge">0</span>
+    </button>
+  </nav>
+
+  <!-- Detail Bottom Sheet / Side Drawer -->
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <aside class="detail-sheet" id="detailSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <div class="sheet-title-wrap">
+        <div class="sheet-code-row" id="sheetBadges"></div>
+        <h2 class="sheet-title" id="sheetTitle">--</h2>
+        <div class="sheet-price-row">
+          <span class="sheet-price" id="sheetPrice">--</span>
+          <span class="mono" style="font-size:12px;color:var(--text-muted);" id="sheetMarketDate"></span>
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="icon-btn" id="sheetStarBtn" aria-label="收藏或取消收藏">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="sheetCloseBtn" aria-label="關閉詳情">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </aside>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_THEME = 'select_etf_theme_v1';
+      const STORAGE_WATCHLIST = 'select_etf_watchlist_v1';
+      const SHEETJS_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
+      const state = {
+        meta: null,
+        items: [],
+        benchmark: null,
+        dataSource: 'json', // 'json' | 'excel'
+        tab: 'overview',
+        filter: 'all',
+        search: '',
+        sortCol: 'avg_return',
+        sortAsc: false,
+        viewMode: window.innerWidth < 768 ? 'card' : 'table',
+        userPickedView: false,
+        watchlist: loadWatchlist(),
+        activeCode: null,
+        toastTimer: null,
+      };
+
+      /* ---------- Safe Helpers ---------- */
+      function escapeHtml(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function stripSuffix(code) {
+        return String(code || '').trim().replace(/\.TWO?$/, '');
+      }
+
+      function toNum(val) {
+        if (val === null || val === undefined || val === '') return null;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : null;
+      }
+
+      function fmtNum(val, decimals = 2) {
+        const n = toNum(val);
+        if (n === null) return '-';
+        return n.toLocaleString('en-US', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        });
+      }
+
+      function fmtPct(val, decimals = 1, signed = false) {
+        const n = toNum(val);
+        if (n === null) return '-';
+        const prefix = signed && n > 0 ? '+' : '';
+        return prefix + fmtNum(n, decimals) + '%';
+      }
+
+      function fmtRatioPct(ratio, decimals = 1, signed = true) {
+        const n = toNum(ratio);
+        if (n === null) return '-';
+        return fmtPct(n * 100, decimals, signed);
+      }
+
+      function fmtMoney(val) {
+        const n = toNum(val);
+        if (n === null || n <= 0) return '-';
+        if (n >= 1e8) return fmtNum(n / 1e8, 2) + ' 億';
+        if (n >= 1e4) return fmtNum(n / 1e4, 0) + ' 萬';
+        return fmtNum(n, 0);
+      }
+
+      function kdLevel(k) {
+        const n = toNum(k);
+        if (n === null) return 'mid';
+        if (n < 50) return 'low';
+        if (n >= 85) return 'hot';
+        if (n >= 70) return 'warm';
+        return 'mid';
+      }
+
+      function kdPctWidth(k) {
+        const n = toNum(k);
+        if (n === null) return 0;
+        return Math.max(0, Math.min(100, n));
+      }
+
+      function starSvg(filled) {
+        return filled
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
+      }
+
+      function loadWatchlist() {
+        try {
+          const raw = localStorage.getItem(STORAGE_WATCHLIST);
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr.map(String) : []);
+        } catch (e) {
+          return new Set();
+        }
+      }
+
+      function saveWatchlist() {
+        try {
+          localStorage.setItem(STORAGE_WATCHLIST, JSON.stringify(Array.from(state.watchlist)));
+        } catch (e) {}
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+      }
+
+      /* ---------- Theme ---------- */
+      function applyTheme(theme) {
+        const t = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+        const meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', t === 'light' ? '#f4f6f9' : '#0b0f14');
+        document.getElementById('themeIconSun').classList.toggle('hidden', t === 'light');
+        document.getElementById('themeIconMoon').classList.toggle('hidden', t !== 'light');
+        try { localStorage.setItem(STORAGE_THEME, t); } catch (e) {}
+      }
+
+      function toggleTheme() {
+        const curr = document.documentElement.getAttribute('data-theme');
+        applyTheme(curr === 'light' ? 'dark' : 'light');
+      }
+
+      /* ---------- Data Loading (JSON Fast Path + Lazy Excel Fallback) ---------- */
+      function normalizeExcelRow(row) {
+        const rawCode = String(row['__EMPTY'] || row['Unnamed: 0'] || row['代號'] || row['code'] || Object.values(row)[0] || '').trim();
+        const kVal = toNum(row['K值']);
+        const score = Math.round(toNum(row['評分']) ?? 0);
+        const excess = toNum(row['報酬差']) ?? 0;
+        const firstDate = row['首次加入日期'] ? String(row['首次加入日期']).trim().slice(0, 10) : null;
+        return {
+          code: rawCode,
+          display_code: stripSuffix(rawCode),
+          market: rawCode.endsWith('.TWO') ? 'TPEx' : 'TWSE',
+          name: String(row['ticker'] || '').trim(),
+          price: toNum(row['price']),
+          k: kVal,
+          score,
+          since_inception_return: toNum(row['成立以來報酬']),
+          benchmark_return: toNum(row['同期大盤報酬']),
+          excess_return: excess,
+          cumulative_dividend: toNum(row['累計配息']),
+          avg_turnover_20d: toNum(row['平均成交金額']),
+          latest_turnover: toNum(row['成交金額']),
+          trades: Math.round(toNum(row['進場次數']) ?? 0),
+          win_rate: toNum(row['勝率(%)']),
+          avg_return: toNum(row['平均報酬率(%)']),
+          total_return: toNum(row['總報酬率(%)']),
+          annualized_return: toNum(row['年化報酬率']),
+          max_return: toNum(row['最大報酬率(%)']),
+          min_return: toNum(row['最小報酬率(%)']),
+          return_spread: toNum(row['報酬差(%)']),
+          total_hold_days: Math.round(toNum(row['總進場期間']) ?? 0),
+          avg_hold_days: toNum(row['平均持有期間']),
+          ma20: toNum(row['20dma']),
+          lower_band: toNum(row['Lower_band']),
+          price_to_ma20: toNum(row['p_20dma']),
+          price_to_lower_band: toNum(row['p_Lower_band']),
+          first_added_date: firstDate || null,
+          // Decision 2 Option A: excludes 0050.TW
+          is_value: kVal !== null && kVal < 50 && score === 2 && excess >= 0.1,
+          is_heated: kVal !== null && kVal >= 85,
+          is_new: false,
+          is_benchmark: rawCode === '0050.TW',
+        };
+      }
+
+      function loadScriptOnce(src) {
+        return new Promise((resolve, reject) => {
+          if (window.XLSX) { resolve(); return; }
+          const existing = document.querySelector(`script[src="${src}"]`);
+          if (existing) {
+            existing.addEventListener('load', resolve, { once: true });
+            existing.addEventListener('error', reject, { once: true });
+            return;
+          }
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = true;
+          s.onload = resolve;
+          s.onerror = () => reject(new Error('無法載入 SheetJS 解析器'));
+          document.head.appendChild(s);
+        });
+      }
+
+      async function loadFromExcelFallback() {
+        await loadScriptOnce(SHEETJS_URL);
+        const resp = await fetch('ETF動態清單.xlsx?t=' + Date.now());
+        if (!resp.ok) throw new Error('讀取不到 ETF動態清單.xlsx');
+        const buf = await resp.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: null });
+        const items = rows.map(normalizeExcelRow).filter(it => it.code);
+        const annVals = items.map(it => it.annualized_return).filter(v => v !== null);
+        return {
+          meta: {
+            schema_version: 1,
+            updated_at_tw: null,
+            market_date: null,
+            total_count: items.length,
+            value_count: items.filter(it => it.is_value).length,
+            heated_count: items.filter(it => it.is_heated).length,
+            avg_annualized_return: annVals.length ? annVals.reduce((a, b) => a + b, 0) / annVals.length : null,
+            benchmark_0050: items.find(it => it.is_benchmark) || null,
+            added: [],
+            removed: [],
+          },
+          items,
+        };
+      }
+
+      async function loadData(isManual = false) {
+        const refreshBtn = document.getElementById('refreshBtn');
+        refreshBtn.classList.add('spinning');
+        document.getElementById('errorView').classList.add('hidden');
+        if (!state.items.length) {
+          document.getElementById('skeletonView').classList.remove('hidden');
+          document.getElementById('panel-overview').classList.add('hidden');
+          document.getElementById('panel-explore').classList.add('hidden');
+          document.getElementById('panel-watchlist').classList.add('hidden');
+        }
+
+        try {
+          let payload = null;
+          try {
+            const resp = await fetch('data/etf_latest.json?t=' + Date.now());
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            payload = await resp.json();
+            if (!payload || !Array.isArray(payload.items)) {
+              throw new Error('JSON 格式無效');
+            }
+            state.dataSource = 'json';
+          } catch (jsonErr) {
+            console.warn('JSON fast path unavailable, falling back to Excel:', jsonErr);
+            payload = await loadFromExcelFallback();
+            state.dataSource = 'excel';
+          }
+
+          state.meta = payload.meta || {};
+          state.items = payload.items || [];
+          state.benchmark = state.meta.benchmark_0050 || state.items.find(it => it.is_benchmark || it.display_code === '0050') || null;
+
+          updateSyncStatus();
+          document.getElementById('skeletonView').classList.add('hidden');
+          renderAll();
+          if (isManual) showToast(state.dataSource === 'excel' ? '已透過 Excel 備援重新載入' : '資料已更新');
+        } catch (err) {
+          console.error(err);
+          document.getElementById('skeletonView').classList.add('hidden');
+          document.getElementById('errorMessage').textContent = err.message || '無法讀取 ETF 資料檔案';
+          document.getElementById('errorView').classList.remove('hidden');
+          document.getElementById('syncStatusText').textContent = '載入異常';
+          document.getElementById('mobileSyncText').textContent = '載入異常';
+        } finally {
+          refreshBtn.classList.remove('spinning');
+        }
+      }
+
+      function updateSyncStatus() {
+        const chip = document.getElementById('syncChip');
+        const desktopText = document.getElementById('syncStatusText');
+        const mobText = document.getElementById('mobileSyncText');
+        const mobDate = document.getElementById('mobileMarketDate');
+
+        if (state.dataSource === 'excel') {
+          chip.classList.add('fallback');
+          desktopText.textContent = 'Excel 備援模式';
+          mobText.innerHTML = '<span class="fallback-tag">Excel 備援模式</span>';
+          mobDate.textContent = '';
+          return;
+        }
+
+        chip.classList.remove('fallback');
+        const updated = state.meta?.updated_at_tw || '';
+        const market = state.meta?.market_date || '';
+        desktopText.textContent = updated ? `更新 ${updated}` : (market ? `行情日 ${market}` : '已同步');
+        mobText.textContent = updated ? `資料更新：${updated}` : '已同步最新資料';
+        mobDate.textContent = market ? `行情 ${market}` : '';
+      }
+
+      /* ---------- Benchmark Color Comparison ---------- */
+      function compareClasses(item) {
+        const bm = state.benchmark;
+        if (!bm || item.code === bm.code) {
+          return { avgRet: '', ann: '', win: '' };
+        }
+        return {
+          avgRet: toNum(item.avg_return) !== null && toNum(bm.avg_return) !== null && item.avg_return > bm.avg_return ? 'beat-amber' : '',
+          ann: toNum(item.annualized_return) !== null && toNum(bm.annualized_return) !== null && item.annualized_return > bm.annualized_return ? 'beat-emerald' : '',
+          win: toNum(item.win_rate) !== null && toNum(bm.win_rate) !== null && item.win_rate > bm.win_rate ? 'beat-accent' : '',
+        };
+      }
+
+      /* ---------- Card Renderer ---------- */
+      function renderStatusTags(item) {
+        const tags = [];
+        if (item.is_value) tags.push('<span class="status-tag value">🏆 布局</span>');
+        else if (item.is_heated) tags.push('<span class="status-tag heated">🔥 升溫</span>');
+        else if (item.is_benchmark) tags.push('<span class="status-tag bench">基準</span>');
+        if (item.is_new) tags.push('<span class="status-tag new">✨ 新進</span>');
+        return tags.join('');
+      }
+
+      function renderEtfCard(item) {
+        const starred = state.watchlist.has(item.code);
+        const lvl = kdLevel(item.k);
+        const width = kdPctWidth(item.k);
+        const colors = compareClasses(item);
+        const codeEsc = escapeHtml(item.code);
+
+        return `
+          <article class="etf-card" data-code="${codeEsc}" tabindex="0" role="button" aria-label="檢視 ${escapeHtml(item.display_code)} ${escapeHtml(item.name)} 詳情">
+            <div class="card-top">
+              <div class="card-identity">
+                <div class="card-code-row">
+                  <span class="ticker-code">${escapeHtml(item.display_code)}</span>
+                  ${renderStatusTags(item)}
+                </div>
+                <h3 class="ticker-name">${escapeHtml(item.name || item.display_code)}</h3>
+              </div>
+              <div class="card-price-block">
+                <div class="price-text">
+                  <div class="price-val">$${fmtNum(item.price, 2)}</div>
+                  <div class="price-sub">${escapeHtml(item.market === 'TPEx' ? '上櫃' : '上市')}</div>
+                </div>
+                <button type="button" class="star-btn ${starred ? 'active' : ''}" data-star="${codeEsc}" aria-label="${starred ? '取消收藏' : '加入收藏'} ${escapeHtml(item.display_code)}" aria-pressed="${starred}">
+                  ${starSvg(starred)}
                 </button>
               </div>
             </div>
-          </div>
-        </div>
 
-        <!-- 視圖 A：手機友善卡片流 -->
-        <div id="listViewContainer" class="p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <!-- 動態生成清單卡片 -->
-        </div>
+            <div class="kd-meter">
+              <div class="kd-meter-head">
+                <span class="kd-meter-label">KD 位階 (9,3,3)</span>
+                <span class="kd-meter-val ${lvl}">K ${fmtNum(item.k, 1)}</span>
+              </div>
+              <div class="kd-track" aria-hidden="true">
+                <div class="kd-track-zones">
+                  <div class="kd-zone-low"></div>
+                  <div class="kd-zone-mid"></div>
+                  <div class="kd-zone-hot"></div>
+                </div>
+                <div class="kd-fill ${lvl}" style="width:${width.toFixed(1)}%"></div>
+              </div>
+            </div>
 
-        <!-- 視圖 B：完整表格檢視 -->
-        <div id="tableViewContainer" class="hidden">
-          <div class="px-4 py-2 bg-slate-950/50 border-b border-slate-800/60 text-[11px] text-slate-400 flex items-center justify-between sm:hidden">
-            <span>💡 左右滑動檢視完整欄位 / 點選表頭可排序</span>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs whitespace-nowrap">
-              <thead class="bg-slate-950 text-slate-400 uppercase tracking-wider font-mono border-b border-slate-800 select-none">
-                <tr>
-                  <th onclick="sortTable('code')" class="py-3 px-3.5 cursor-pointer hover:text-white transition sticky-col border-r border-slate-800/80">
-                    名稱 / 代號 <span id="sortIndicator-code" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('price')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    現價 <span id="sortIndicator-price" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('K值')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-center">
-                    K值 <span id="sortIndicator-K值" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('平均報酬率(%)')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    平均報酬率 <span id="sortIndicator-平均報酬率(%)" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('平均成交金額')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    月均金額 <span id="sortIndicator-平均成交金額" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('年化報酬率')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    年化報酬率 <span id="sortIndicator-年化報酬率" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('進場次數')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    交易次數 <span id="sortIndicator-進場次數" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('勝率(%)')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    勝率 <span id="sortIndicator-勝率(%)" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('報酬差')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-right">
-                    勝大盤差 <span id="sortIndicator-報酬差" class="text-cyan-400"></span>
-                  </th>
-                  <th onclick="sortTable('首次加入日期')" class="py-3 px-3.5 cursor-pointer hover:text-white transition text-center">
-                    入選日 <span id="sortIndicator-首次加入日期" class="text-cyan-400"></span>
-                  </th>
-                  <th class="py-3 px-3.5 text-center">狀態</th>
-                </tr>
-              </thead>
-              <tbody id="tableBody" class="divide-y divide-slate-800/60 font-sans">
-                <!-- 表格動態資料 -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-    </div>
+            <div class="metrics-row">
+              <div class="metric-cell">
+                <span class="metric-label">年化報酬</span>
+                <span class="metric-val ${colors.ann}">${item.annualized_return !== null ? fmtNum(Math.round(item.annualized_return), 0) + '%' : '-'}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">回測勝率</span>
+                <span class="metric-val ${colors.win}">${fmtPct(item.win_rate, 1)}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">贏大盤</span>
+                <span class="metric-val">${fmtRatioPct(item.excess_return, 1, true)}</span>
+              </div>
+            </div>
 
-  </main>
-
-  <script>
-    let rawData = [];
-    let currentFilter = 'all';
-    let sortColumn = '平均報酬率(%)';
-    let sortAsc = false;
-    let currentViewMode = window.innerWidth < 768 ? 'card' : 'table';
-    let currentMainTab = 'overview';
-
-    // 布局價值標的篩選邏輯：K值 < 50 且 評分 = 2 且 (報酬差 > 10% 或 報酬差 = 0 保留0050)
-    const isValueTarget = (d) => d['K值'] < 50 && d['評分'] === 2 && (d['報酬差'] > 0.1 || d['報酬差'] === 0);
-
-    // 固定小數位數之千分位格式化
-    const formatNum = (val, decimals = 0) => {
-      if (val === null || val === undefined || isNaN(val)) return '-';
-      return Number(val).toLocaleString('en-US', {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals
-      });
-    };
-
-    // 彈性小數位數之千分位格式化 (最多保留 maxDecimals 位)
-    const formatNumAuto = (val, maxDecimals = 2) => {
-      if (val === null || val === undefined || isNaN(val)) return '-';
-      return Number(val).toLocaleString('en-US', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: maxDecimals
-      });
-    };
-
-    // 金額格式化 (支援千分位)
-    const formatMoney = (val) => {
-      if (!val || isNaN(val)) return '-';
-      const num = Number(val);
-      if (num >= 1e8) return formatNum(num / 1e8, 2) + ' 億';
-      if (num >= 1e4) return formatNum(num / 1e4, 0) + ' 萬';
-      return formatNum(num, 0);
-    };
-
-    const getKDClass = (k) => {
-      if (k < 50) return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
-      if (k >= 85) return 'text-rose-400 bg-rose-500/10 border-rose-500/30';
-      if (k >= 70) return 'text-amber-400 bg-amber-500/10 border-amber-500/30';
-      return 'text-slate-300 bg-slate-800 border-slate-700';
-    };
-
-    // 相較於 0050 動態色彩強調判斷函式
-    function getCompareColors(item) {
-      const base0050 = rawData.find(d => d.code === '0050.TW' || d.code === '0050' || d.ticker === '元大台灣50');
-      return {
-        avgRetColor: (base0050 && item['平均報酬率(%)'] > base0050['平均報酬率(%)']) ? 'text-orange-400' : 'text-white',
-        annualColor: (base0050 && item['年化報酬率'] > base0050['年化報酬率']) ? 'text-emerald-400' : 'text-white',
-        winRateColor: (base0050 && item['勝率(%)'] > base0050['勝率(%)']) ? 'text-cyan-400' : 'text-white'
-      };
-    }
-
-    // 頂部主分頁切換函式 (整體概覽 / 候選清單)
-    function setMainTab(tab) {
-      currentMainTab = tab;
-      const overviewEl = document.getElementById('tabContent-overview');
-      const listEl = document.getElementById('tabContent-list');
-      const btnOverview = document.getElementById('mainTab-overview');
-      const btnList = document.getElementById('mainTab-list');
-
-      if (tab === 'overview') {
-        overviewEl.classList.remove('hidden');
-        listEl.classList.add('hidden');
-        btnOverview.className = 'flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-white shadow transition flex items-center gap-2';
-        btnList.className = 'flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition flex items-center gap-2';
-      } else {
-        overviewEl.classList.add('hidden');
-        listEl.classList.remove('hidden');
-        btnList.className = 'flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-white shadow transition flex items-center gap-2';
-        btnOverview.className = 'flex-1 sm:flex-initial justify-center px-4 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition flex items-center gap-2';
+            <div class="card-foot">
+              <span>均額 ${fmtMoney(item.avg_turnover_20d)}</span>
+              <span>${item.first_added_date ? '入選 ' + escapeHtml(item.first_added_date) : '交易 ' + fmtNum(item.trades, 0) + ' 次'}</span>
+            </div>
+          </article>
+        `;
       }
-    }
 
-    async function loadExcelData() {
-      const statusText = document.getElementById('updateTimeText');
-      statusText.innerText = '讀取中...';
-      try {
-        const resp = await fetch('ETF動態清單.xlsx?t=' + new Date().getTime());
-        if (!resp.ok) throw new Error('讀取不到 ETF動態清單.xlsx');
-        
-        const arrayBuffer = await resp.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const json = XLSX.utils.sheet_to_json(firstSheet, { defval: null });
+      /* ---------- Render Overview ---------- */
+      function renderOverview() {
+        const valueList = state.items
+          .filter(it => it.is_value)
+          .sort((a, b) => (toNum(b.annualized_return) ?? -1e9) - (toNum(a.annualized_return) ?? -1e9));
+        const heatedList = state.items
+          .filter(it => it.is_heated)
+          .sort((a, b) => (toNum(b.k) ?? -1e9) - (toNum(a.k) ?? -1e9));
 
-        rawData = json.map(row => {
-          const code = row['__EMPTY'] || row['Unnamed: 0'] || row['代號'] || row['code'] || Object.values(row)[0] || '';
-          return {
-            code: String(code).trim(),
-            ticker: String(row['ticker'] || '').trim(),
-            price: Number(row['price']) || 0,
-            'K值': Number(row['K值']) || 0,
-            '進場次數': Number(row['進場次數']) || 0,
-            '勝率(%)': Number(row['勝率(%)']) || 0,
-            '平均報酬率(%)': Number(row['平均報酬率(%)']) || 0,
-            '年化報酬率': Number(row['年化報酬率']) || 0,
-            '報酬差': Number(row['報酬差']) || 0,
-            '評分': Number(row['評分']) || 0,
-            '平均成交金額': Number(row['平均成交金額']) || 0,
-            '首次加入日期': row['首次加入日期'] ? String(row['首次加入日期']).slice(0, 10) : '-',
-          };
+        document.getElementById('kpiTotal').textContent = fmtNum(state.items.length, 0);
+        document.getElementById('kpiValue').textContent = fmtNum(valueList.length, 0);
+        document.getElementById('kpiHeated').textContent = fmtNum(heatedList.length, 0);
+
+        const annVals = state.items.map(it => it.annualized_return).filter(v => v !== null);
+        const avgAnn = annVals.length ? annVals.reduce((a, b) => a + b, 0) / annVals.length : null;
+        document.getElementById('kpiAvgAnn').textContent = avgAnn !== null ? fmtNum(avgAnn, 1) + '%' : '--%';
+
+        const topAnn = [...state.items].sort((a, b) => (toNum(b.annualized_return) ?? -1e9) - (toNum(a.annualized_return) ?? -1e9))[0];
+        document.getElementById('kpiTopAnn').textContent = topAnn && topAnn.annualized_return !== null
+          ? `最高：${topAnn.name || topAnn.display_code} ${Math.round(topAnn.annualized_return)}%`
+          : '最高：--';
+
+        // Watchlist signal alert banner
+        const alertBox = document.getElementById('watchlistAlert');
+        const alertSignals = state.items.filter(it => state.watchlist.has(it.code) && (it.is_value || it.is_heated));
+        if (alertSignals.length > 0) {
+          alertBox.classList.remove('hidden');
+          document.getElementById('watchlistAlertTitle').textContent = `自選標的訊號提醒（${alertSignals.length} 檔）`;
+          document.getElementById('watchlistAlertList').innerHTML = alertSignals.map(it => {
+            const cls = it.is_value ? 'value' : 'heated';
+            const icon = it.is_value ? '🏆' : '🔥';
+            return `<button type="button" class="alert-pill ${cls}" data-code="${escapeHtml(it.code)}">${icon} ${escapeHtml(it.display_code)} ${escapeHtml(it.name)} · K ${fmtNum(it.k, 1)}</button>`;
+          }).join('');
+        } else {
+          alertBox.classList.add('hidden');
+        }
+
+        // Independent 0050 benchmark strip
+        const bmBar = document.getElementById('benchmarkBar');
+        if (state.benchmark) {
+          bmBar.classList.remove('hidden');
+          document.getElementById('bmCode').textContent = state.benchmark.display_code;
+          document.getElementById('bmName').textContent = state.benchmark.name || '元大台灣50';
+          document.getElementById('bmPrice').textContent = '$' + fmtNum(state.benchmark.price, 2);
+          document.getElementById('bmK').textContent = fmtNum(state.benchmark.k, 1);
+          document.getElementById('bmAnn').textContent = state.benchmark.annualized_return !== null
+            ? Math.round(state.benchmark.annualized_return) + '%'
+            : '-';
+          document.getElementById('bmWin').textContent = fmtPct(state.benchmark.win_rate, 1);
+          bmBar.dataset.code = state.benchmark.code;
+        } else {
+          bmBar.classList.add('hidden');
+        }
+
+        // Value & Heated sections
+        document.getElementById('valueCountTag').textContent = `${valueList.length} 檔`;
+        document.getElementById('heatedCountTag').textContent = `${heatedList.length} 檔`;
+
+        const valueEl = document.getElementById('valueCards');
+        valueEl.innerHTML = valueList.length
+          ? valueList.map(renderEtfCard).join('')
+          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日無符合條件之低檔布局標的</p><p class="empty-state-desc">目前候選多處於升溫或整理區間，可前往探索頁調整 KD 條件觀察。</p></div>`;
+
+        const heatedEl = document.getElementById('heatedCards');
+        heatedEl.innerHTML = heatedList.length
+          ? heatedList.map(renderEtfCard).join('')
+          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日無 K ≥ 85 過熱標的</p><p class="empty-state-desc">短線無明顯乖離過熱族群。</p></div>`;
+
+        // Changes section
+        const added = state.meta?.added || [];
+        const removed = state.meta?.removed || [];
+        const changesSection = document.getElementById('changesSection');
+        if (added.length || removed.length) {
+          changesSection.classList.remove('hidden');
+          const addedGroup = document.getElementById('addedGroup');
+          if (added.length) {
+            addedGroup.classList.remove('hidden');
+            document.getElementById('addedTitle').textContent = `今日新增（${added.length} 檔）`;
+            document.getElementById('addedPills').innerHTML = added.map(a =>
+              `<span class="change-pill added">${escapeHtml(a.display_code || stripSuffix(a.code))} ${escapeHtml(a.name || '')}</span>`
+            ).join('');
+          } else {
+            addedGroup.classList.add('hidden');
+          }
+          const removedGroup = document.getElementById('removedGroup');
+          if (removed.length) {
+            removedGroup.classList.remove('hidden');
+            document.getElementById('removedTitle').textContent = `今日移除（${removed.length} 檔）`;
+            document.getElementById('removedPills').innerHTML = removed.map(r =>
+              `<span class="change-pill removed">${escapeHtml(r.display_code || stripSuffix(r.code))} ${escapeHtml(r.name || '')}</span>`
+            ).join('');
+          } else {
+            removedGroup.classList.add('hidden');
+          }
+        } else {
+          changesSection.classList.add('hidden');
+        }
+      }
+
+      /* ---------- Render Explore ---------- */
+      function getExploreList() {
+        const q = state.search.trim().toLowerCase();
+        const kdVal = document.getElementById('filterKD').value;
+        const exVal = document.getElementById('filterExcess').value;
+        const trVal = document.getElementById('filterTrades').value;
+        const tvVal = document.getElementById('filterTurnover').value;
+
+        let activeAdv = 0;
+        if (kdVal !== 'all') activeAdv++;
+        if (exVal !== 'all') activeAdv++;
+        if (trVal !== 'all') activeAdv++;
+        if (tvVal !== 'all') activeAdv++;
+        const advBadge = document.getElementById('advBadge');
+        advBadge.textContent = String(activeAdv);
+        advBadge.classList.toggle('hidden', activeAdv === 0);
+
+        let list = state.items.filter(item => {
+          if (q) {
+            const hay = `${item.code} ${item.display_code} ${item.name}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          if (state.filter === 'value' && !item.is_value) return false;
+          if (state.filter === 'heated' && !item.is_heated) return false;
+          if (state.filter === 'watchlist' && !state.watchlist.has(item.code)) return false;
+          if (state.filter === 'new' && !item.is_new) return false;
+
+          if (kdVal !== 'all' && ((toNum(item.k) ?? Infinity) >= Number(kdVal))) return false;
+          if (exVal !== 'all' && ((toNum(item.excess_return) ?? -Infinity) < Number(exVal))) return false;
+          if (trVal !== 'all' && ((toNum(item.trades) ?? 0) < Number(trVal))) return false;
+          if (tvVal !== 'all' && ((toNum(item.avg_turnover_20d) ?? 0) < Number(tvVal))) return false;
+          return true;
         });
 
-        statusText.innerText = '已更新 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
-        renderAll();
-      } catch (err) {
-        console.error(err);
-        statusText.innerText = '載入異常';
-        const errorHtml = `
-          <div class="col-span-full p-6 text-center text-rose-400 font-medium">
-            ⚠️ 無法載入 ETF動態清單.xlsx (${err.message})<br>
-            <span class="text-xs text-slate-500 mt-1 block">請確認 Excel 檔案與 index.html 位於相同目錄</span>
-          </div>`;
-        document.getElementById('listViewContainer').innerHTML = errorHtml;
-        document.getElementById('tableBody').innerHTML = `<tr><td colspan="11" class="py-6 text-center text-rose-400">${errorHtml}</td></tr>`;
-      }
-    }
+        list.sort((a, b) => {
+          const col = state.sortCol;
+          const va = a[col];
+          const vb = b[col];
+          if (typeof va === 'string' || typeof vb === 'string') {
+            const sa = String(va || '');
+            const sb = String(vb || '');
+            return state.sortAsc ? sa.localeCompare(sb, 'zh-TW') : sb.localeCompare(sa, 'zh-TW');
+          }
+          const na = toNum(va);
+          const nb = toNum(vb);
+          if (na === null && nb === null) return 0;
+          if (na === null) return 1;
+          if (nb === null) return -1;
+          return state.sortAsc ? na - nb : nb - na;
+        });
 
-    function renderKPIsAndCards() {
-      const valueList = rawData.filter(isValueTarget);
-      const heatedList = rawData.filter(d => d['K值'] >= 85);
-
-      document.getElementById('statTotalCount').innerText = formatNum(rawData.length, 0);
-      document.getElementById('statValueCount').innerText = formatNum(valueList.length, 0);
-      document.getElementById('statHeatedCount').innerText = formatNum(heatedList.length, 0);
-
-      // 計算平均年化報酬率
-      const avgAnnualRet = rawData.length
-        ? rawData.reduce((acc, cur) => acc + cur['年化報酬率'], 0) / rawData.length
-        : 0;
-      document.getElementById('statAvgWinRate').innerText = formatNum(avgAnnualRet, 1) + '%';
-
-      const topAnnual = [...rawData].sort((a, b) => b['年化報酬率'] - a['年化報酬率'])[0];
-      if (topAnnual) {
-        document.getElementById('statTopAnnual').innerText = `最高：${topAnnual.ticker} (${formatNum(Math.round(topAnnual['年化報酬率']), 0)}%)`;
+        return list;
       }
 
-      document.getElementById('valueBadge').innerText = `${formatNum(valueList.length, 0)} 檔`;
-      document.getElementById('heatedBadge').innerText = `${formatNum(heatedList.length, 0)} 檔`;
+      function renderExplore() {
+        const newCount = state.items.filter(it => it.is_new).length;
+        document.getElementById('chipCount-all').textContent = state.items.length;
+        document.getElementById('chipCount-value').textContent = state.items.filter(it => it.is_value).length;
+        document.getElementById('chipCount-heated').textContent = state.items.filter(it => it.is_heated).length;
+        document.getElementById('chipCount-watchlist').textContent = state.items.filter(it => state.watchlist.has(it.code)).length;
+        document.getElementById('chipCount-new').textContent = newCount;
+        document.getElementById('filterChip-new').classList.toggle('hidden', newCount === 0 && state.filter !== 'new');
 
-      // 布局價值卡片
-      const valueContainer = document.getElementById('valueCardsContainer');
-      if (valueList.length === 0) {
-        valueContainer.innerHTML = `
-          <div class="col-span-full p-4 sm:p-6 text-center bg-slate-950/50 border border-slate-800 rounded-xl text-slate-500 text-xs">
-            🌿 今日無符合條件之低檔布局標的，行情多數處於升溫或整理狀態，保持耐性等待回測機會。
-          </div>`;
-      } else {
-        valueContainer.innerHTML = valueList.map(item => {
-          const { avgRetColor, annualColor, winRateColor } = getCompareColors(item);
+        document.querySelectorAll('#filterChips .filter-chip').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.filter === state.filter);
+        });
 
+        document.getElementById('sortSelect').value = state.sortCol;
+        document.getElementById('sortDirBtn').textContent = state.sortAsc ? '升冪 ▲' : '降冪 ▼';
+
+        const cols = ['display_code', 'price', 'k', 'avg_return', 'annualized_return', 'avg_turnover_20d', 'trades', 'win_rate', 'excess_return', 'first_added_date'];
+        cols.forEach(c => {
+          const el = document.getElementById('arrow-' + c);
+          if (el) el.textContent = state.sortCol === c ? (state.sortAsc ? '▲' : '▼') : '';
+        });
+
+        const list = getExploreList();
+        document.getElementById('exploreCountText').textContent = `${list.length} 檔`;
+
+        const isCard = state.viewMode === 'card';
+        document.getElementById('viewCardBtn').classList.toggle('active', isCard);
+        document.getElementById('viewTableBtn').classList.toggle('active', !isCard);
+        document.getElementById('exploreCards').classList.toggle('hidden', !isCard);
+        document.getElementById('exploreTableWrap').classList.toggle('hidden', isCard);
+
+        const cardsEl = document.getElementById('exploreCards');
+        const tbody = document.getElementById('exploreTableBody');
+
+        if (!list.length) {
+          const empty = `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">沒有符合條件的標的</p><p class="empty-state-desc">試著放寬搜尋關鍵字或進階篩選門檻。</p></div>`;
+          cardsEl.innerHTML = empty;
+          tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:28px;color:var(--text-muted);">沒有符合條件的標的</td></tr>`;
+          return;
+        }
+
+        cardsEl.innerHTML = list.map(renderEtfCard).join('');
+
+        tbody.innerHTML = list.map(item => {
+          const starred = state.watchlist.has(item.code);
+          const lvl = kdLevel(item.k);
+          const colors = compareClasses(item);
+          const codeEsc = escapeHtml(item.code);
           return `
-          <div class="bg-slate-950/80 border border-emerald-500/40 hover:border-emerald-400 rounded-xl p-3.5 sm:p-4 shadow-lg transition space-y-3">
-            <div class="flex items-start justify-between">
-              <div>
-                <span class="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">${item.code}</span>
-                <h3 class="text-sm sm:text-base font-bold text-white mt-1">${item.ticker}</h3>
-              </div>
-              <div class="text-right">
-                <div class="text-base sm:text-lg font-bold font-mono text-white">$${formatNum(item.price, 2)}</div>
-                <div class="text-[10px] px-1.5 py-0.5 rounded border font-mono inline-block mt-0.5 ${getKDClass(item['K值'])}">K值: ${formatNumAuto(item['K值'], 2)}</div>
-              </div>
-            </div>
-            <div class="grid grid-cols-4 gap-1.5 sm:gap-2 pt-2.5 border-t border-slate-800/80 text-xs">
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">平均報酬率</span>
-                <span class="font-bold font-mono ${avgRetColor} text-xs sm:text-sm">${formatNum(item['平均報酬率(%)'], 2)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">年化報酬率</span>
-                <span class="font-bold font-mono ${annualColor} text-xs sm:text-sm">${formatNum(Math.round(item['年化報酬率']), 0)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">勝率</span>
-                <span class="font-bold font-mono ${winRateColor} text-xs sm:text-sm">${formatNumAuto(item['勝率(%)'], 2)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">同期贏大盤</span>
-                <span class="font-bold font-mono text-white text-xs sm:text-sm">+${formatNum(item['報酬差'] * 100, 1)}%</span>
-              </div>
-            </div>
-            <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1.5 border-t border-slate-800/40 font-mono">
-              <span>月均金額: ${formatMoney(item['平均成交金額'])}</span>
-              <span>入選日: ${item['首次加入日期']}</span>
-            </div>
-          </div>`;
+            <tr data-code="${codeEsc}">
+              <td class="sticky-col">
+                <div class="tbl-name-wrap">
+                  <button type="button" class="star-btn ${starred ? 'active' : ''}" style="margin:0;width:26px;height:26px;" data-star="${codeEsc}" aria-label="${starred ? '取消收藏' : '加入收藏'} ${escapeHtml(item.display_code)}">${starSvg(starred)}</button>
+                  <div>
+                    <div class="tbl-title">${escapeHtml(item.name || item.display_code)}</div>
+                    <div class="tbl-code">${escapeHtml(item.display_code)}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="mono" style="font-weight:700;">$${fmtNum(item.price, 2)}</td>
+              <td class="mono" style="text-align:center;">
+                <span class="kd-meter-val ${lvl}">${fmtNum(item.k, 1)}</span>
+              </td>
+              <td class="mono ${colors.avgRet ? 'metric-val ' + colors.avgRet : ''}" style="font-size:12.5px;font-weight:700;">${fmtPct(item.avg_return, 2)}</td>
+              <td class="mono ${colors.ann ? 'metric-val ' + colors.ann : ''}" style="font-size:12.5px;font-weight:700;">${item.annualized_return !== null ? Math.round(item.annualized_return) + '%' : '-'}</td>
+              <td class="mono" style="color:var(--text-muted);">${fmtMoney(item.avg_turnover_20d)}</td>
+              <td class="mono" style="color:var(--text-muted);">${fmtNum(item.trades, 0)}</td>
+              <td class="mono ${colors.win ? 'metric-val ' + colors.win : ''}" style="font-size:12.5px;font-weight:600;">${fmtPct(item.win_rate, 1)}</td>
+              <td class="mono">${fmtRatioPct(item.excess_return, 1, true)}</td>
+              <td class="mono" style="text-align:center;color:var(--text-muted);font-size:11.5px;">${escapeHtml(item.first_added_date || '-')}</td>
+              <td style="text-align:center;">${renderStatusTags(item) || '<span style="color:var(--text-faint);">-</span>'}</td>
+            </tr>
+          `;
         }).join('');
       }
 
-      // 位階升溫卡片
-      const heatedContainer = document.getElementById('heatedCardsContainer');
-      if (heatedList.length === 0) {
-        heatedContainer.innerHTML = `
-          <div class="col-span-full p-4 sm:p-6 text-center bg-slate-950/50 border border-slate-800 rounded-xl text-slate-500 text-xs">
-            今日無 K ≥ 85 之過熱標的。
-          </div>`;
-      } else {
-        heatedContainer.innerHTML = heatedList.map(item => `
-          <div class="bg-slate-950/80 border border-amber-500/40 hover:border-amber-400 rounded-xl p-3.5 sm:p-4 shadow-lg transition space-y-3">
-            <div class="flex items-start justify-between">
-              <div>
-                <span class="text-[11px] font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">${item.code}</span>
-                <h3 class="text-sm sm:text-base font-bold text-white mt-1">${item.ticker}</h3>
-              </div>
-              <div class="text-right">
-                <div class="text-base sm:text-lg font-bold font-mono text-white">$${formatNum(item.price, 2)}</div>
-                <div class="text-[10px] px-1.5 py-0.5 rounded border font-mono inline-block mt-0.5 ${getKDClass(item['K值'])}">🔥 K值: ${formatNumAuto(item['K值'], 2)}</div>
-              </div>
-            </div>
-            <div class="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-800/80 text-xs">
-              <div>
-                <span class="text-[10px] text-slate-500 block">年化報酬率</span>
-                <span class="font-bold font-mono text-amber-400 text-sm">${formatNum(Math.round(item['年化報酬率']), 0)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block">勝率</span>
-                <span class="font-bold font-mono text-slate-200 text-sm">${formatNumAuto(item['勝率(%)'], 2)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block">月均金額</span>
-                <span class="font-mono text-slate-300 text-xs block mt-0.5">${formatMoney(item['平均成交金額'])}</span>
-              </div>
-            </div>
-          </div>`).join('');
-      }
-    }
+      /* ---------- Render Watchlist ---------- */
+      function renderWatchlist() {
+        const list = state.items.filter(it => state.watchlist.has(it.code));
+        const count = list.length;
 
-    // 核心資料篩選與排序邏輯
-    function getFilteredList() {
-      const search = document.getElementById('searchInput').value.trim().toLowerCase();
-      const kdFilter = document.getElementById('filterKD').value;
-      const excessRetFilter = document.getElementById('filterExcessRet').value;
-      const tradesFilter = document.getElementById('filterTrades').value;
-      const volFilter = document.getElementById('filterVol').value;
+        ['deskWatchBadge', 'mobWatchBadge'].forEach(id => {
+          const el = document.getElementById(id);
+          el.textContent = String(count);
+          el.classList.toggle('hidden', count === 0);
+        });
 
-      // 檢查是否有套用進階條件，動態更新小紅點
-      const hasAdvanced = kdFilter !== 'all' || excessRetFilter !== 'all' || tradesFilter !== 'all' || volFilter !== 'all';
-      const badge = document.getElementById('activeFilterBadge');
-      if (hasAdvanced) {
-        badge.classList.remove('hidden');
-      } else {
-        badge.classList.add('hidden');
-      }
+        const summary = document.getElementById('watchlistSummary');
+        const cards = document.getElementById('watchlistCards');
+        const empty = document.getElementById('watchlistEmpty');
 
-      let list = [...rawData];
-
-      // 1. 搜尋字串過濾
-      if (search) {
-        list = list.filter(item => 
-          item.code.toLowerCase().includes(search) || 
-          item.ticker.toLowerCase().includes(search)
-        );
-      }
-
-      // 2. 標籤篩選
-      if (currentFilter === 'value') {
-        list = list.filter(isValueTarget);
-      } else if (currentFilter === 'heated') {
-        list = list.filter(d => d['K值'] >= 85);
-      } else if (currentFilter === 'score2') {
-        list = list.filter(d => d['評分'] === 2);
-      }
-
-      // 3. 進階條件 - KD 位階 (<20, <30, <40)
-      if (kdFilter !== 'all') {
-        const maxKD = Number(kdFilter);
-        list = list.filter(d => d['K值'] < maxKD);
-      }
-
-      // 4. 進階條件 - 勝大盤差
-      if (excessRetFilter !== 'all') {
-        const minExcess = Number(excessRetFilter);
-        list = list.filter(d => d['報酬差'] >= minExcess);
-      }
-
-      // 5. 進階條件 - 交易次數
-      if (tradesFilter !== 'all') {
-        const minTrades = Number(tradesFilter);
-        list = list.filter(d => d['進場次數'] >= minTrades);
-      }
-
-      // 6. 進階條件 - 月均成交金額
-      if (volFilter !== 'all') {
-        const minVol = Number(volFilter);
-        list = list.filter(d => d['平均成交金額'] >= minVol);
-      }
-
-      // 7. 排序
-      list.sort((a, b) => {
-        let valA = a[sortColumn];
-        let valB = b[sortColumn];
-        if (typeof valA === 'string') {
-          return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
-        }
-        return sortAsc ? valA - valB : valB - valA;
-      });
-
-      return list;
-    }
-
-    // 渲染清單與表格
-    function renderListAndTable() {
-      const list = getFilteredList();
-      document.getElementById('filteredCountText').innerText = `(共 ${formatNum(list.length, 0)} 檔)`;
-
-      const cardContainer = document.getElementById('listViewContainer');
-      const tbody = document.getElementById('tableBody');
-
-      // 更新排序指示標記
-      updateSortUI();
-
-      if (list.length === 0) {
-        const emptyHtml = `<div class="col-span-full py-8 text-center text-slate-500 text-xs">無符合條件之標的</div>`;
-        cardContainer.innerHTML = emptyHtml;
-        tbody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-500">無符合條件之標的</td></tr>`;
-        return;
-      }
-
-      // 1. 卡片模式 (由左至右顯示：平均報酬率、年化報酬率、月均金額、勝大盤差)
-      cardContainer.innerHTML = list.map(item => {
-        const isValue = isValueTarget(item);
-        const isHeated = item['K值'] >= 85;
-        const { avgRetColor, annualColor, winRateColor } = getCompareColors(item);
-
-        let badge = '';
-        if (isValue) {
-          badge = '<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">🏆 布局價值</span>';
-        } else if (isHeated) {
-          badge = '<span class="text-[10px] px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">🔥 位階升溫</span>';
-        } else if (item['評分'] === 2) {
-          badge = '<span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">勝 0050</span>';
+        if (!count) {
+          summary.classList.add('hidden');
+          cards.classList.add('hidden');
+          empty.classList.remove('hidden');
+          return;
         }
 
-        return `
-          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2.5 hover:border-slate-700 transition">
-            <div class="flex items-center justify-between">
-              <div>
-                <span class="text-xs font-mono font-bold text-slate-300">${item.ticker}</span>
-                <span class="text-[11px] font-mono text-slate-500 ml-1.5">${item.code}</span>
-              </div>
-              <div>${badge}</div>
-            </div>
+        summary.classList.remove('hidden');
+        cards.classList.remove('hidden');
+        empty.classList.add('hidden');
+        document.getElementById('wsTotalText').textContent = `已收藏 ${count} 檔`;
+        document.getElementById('wsValueTag').textContent = `🏆 布局 ${list.filter(it => it.is_value).length}`;
+        document.getElementById('wsHeatedTag').textContent = `🔥 升溫 ${list.filter(it => it.is_heated).length}`;
+        cards.innerHTML = list.map(renderEtfCard).join('');
+      }
 
-            <div class="flex items-baseline justify-between pt-1">
-              <div>
-                <span class="text-xs text-slate-500">現價 </span>
-                <span class="text-base font-bold font-mono text-white">$${formatNum(item.price, 2)}</span>
-              </div>
-              <div class="text-xs font-mono px-2 py-0.5 rounded border ${getKDClass(item['K值'])}">
-                K值: ${formatNum(item['K值'], 1)}
-              </div>
-            </div>
+      /* ---------- Tabs & Hash Routing ---------- */
+      function setTab(tab, updateHash = true) {
+        const valid = ['overview', 'explore', 'watchlist'].includes(tab) ? tab : 'overview';
+        state.tab = valid;
 
-            <div class="grid grid-cols-4 gap-1.5 sm:gap-2 pt-2 border-t border-slate-800/60 text-xs">
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">平均報酬率</span>
-                <span class="font-bold font-mono ${avgRetColor}">${formatNum(item['平均報酬率(%)'], 2)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">年化報酬率</span>
-                <span class="font-bold font-mono ${annualColor}">${formatNum(Math.round(item['年化報酬率']), 0)}%</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">月均金額</span>
-                <span class="font-bold font-mono text-slate-300">${formatMoney(item['平均成交金額'])}</span>
-              </div>
-              <div>
-                <span class="text-[10px] text-slate-500 block truncate">勝大盤差</span>
-                <span class="font-bold font-mono text-slate-300">+${formatNum(item['報酬差'] * 100, 1)}%</span>
-              </div>
-            </div>
+        ['overview', 'explore', 'watchlist'].forEach(t => {
+          document.getElementById('panel-' + t).classList.toggle('hidden', t !== valid);
+          document.getElementById('deskTab-' + t).classList.toggle('active', t === valid);
+          document.getElementById('mobTab-' + t).classList.toggle('active', t === valid);
+        });
 
-            <div class="flex items-center justify-between text-[10px] text-slate-500 pt-2 border-t border-slate-800/40 font-mono">
-              <span>交易: ${formatNum(item['進場次數'], 0)}次 ｜ 勝率: <span class="font-bold ${winRateColor}">${formatNum(item['勝率(%)'], 1)}%</span></span>
-              <span>入選日: ${item['首次加入日期']}</span>
+        if (updateHash) {
+          const targetHash = valid === 'explore' && (state.filter === 'value' || state.filter === 'heated')
+            ? '#' + state.filter
+            : '#' + valid;
+          if (location.hash !== targetHash) {
+            history.replaceState(null, '', targetHash);
+          }
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function applyHashRoute() {
+        const h = (location.hash || '').replace('#', '').toLowerCase();
+        if (h === 'value') {
+          state.filter = 'value';
+          setTab('explore', false);
+          renderExplore();
+        } else if (h === 'heated') {
+          state.filter = 'heated';
+          setTab('explore', false);
+          renderExplore();
+        } else if (h === 'explore' || h === 'list') {
+          setTab('explore', false);
+        } else if (h === 'watchlist') {
+          setTab('watchlist', false);
+        } else {
+          setTab('overview', false);
+        }
+      }
+
+      /* ---------- Star Toggle ---------- */
+      function toggleStar(code) {
+        if (!code) return;
+        const item = state.items.find(it => it.code === code);
+        const label = item ? `${item.display_code} ${item.name}` : stripSuffix(code);
+        if (state.watchlist.has(code)) {
+          state.watchlist.delete(code);
+          showToast(`已移除自選：${label}`);
+        } else {
+          state.watchlist.add(code);
+          showToast(`已加入自選：${label}`);
+        }
+        saveWatchlist();
+        renderAll();
+        if (state.activeCode === code) updateSheetStar();
+      }
+
+      /* ---------- Detail Sheet ---------- */
+      function updateSheetStar() {
+        const btn = document.getElementById('sheetStarBtn');
+        const starred = state.activeCode && state.watchlist.has(state.activeCode);
+        btn.classList.toggle('active', Boolean(starred));
+        btn.style.color = starred ? 'var(--gold)' : '';
+        btn.style.background = starred ? 'var(--gold-soft)' : '';
+        btn.innerHTML = starSvg(Boolean(starred));
+      }
+
+      function openDetailSheet(code) {
+        const item = state.items.find(it => it.code === code);
+        if (!item) return;
+        state.activeCode = code;
+
+        const lvl = kdLevel(item.k);
+        const width = kdPctWidth(item.k);
+        const marketLabel = item.market === 'TPEx' ? '上櫃' : '上市';
+
+        document.getElementById('sheetBadges').innerHTML =
+          `<span class="ticker-code" style="font-size:13px;">${escapeHtml(item.display_code)}</span>` +
+          `<span class="status-tag bench">${marketLabel}</span>` +
+          renderStatusTags(item);
+        document.getElementById('sheetTitle').textContent = item.name || item.display_code;
+        document.getElementById('sheetPrice').textContent = '$' + fmtNum(item.price, 2);
+        document.getElementById('sheetMarketDate').textContent = state.meta?.market_date ? `行情日 ${state.meta.market_date}` : '';
+        updateSheetStar();
+
+        // Comparison bars (since inception vs 0050)
+        const si = toNum(item.since_inception_return);
+        const br = toNum(item.benchmark_return);
+        const maxAbs = Math.max(Math.abs(si ?? 0), Math.abs(br ?? 0), 0.1);
+        const siPctW = Math.min(100, (Math.abs(si ?? 0) / maxAbs) * 100);
+        const brPctW = Math.min(100, (Math.abs(br ?? 0) / maxAbs) * 100);
+
+        const maBias = toNum(item.price_to_ma20) !== null ? (item.price_to_ma20 - 1) * 100 : null;
+        const lbBias = toNum(item.price_to_lower_band) !== null ? (item.price_to_lower_band - 1) * 100 : null;
+
+        const yahooUrl = `https://tw.stock.yahoo.com/quote/${encodeURIComponent(item.code)}`;
+        const goodinfoUrl = `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${encodeURIComponent(item.display_code)}`;
+
+        document.getElementById('sheetBody').innerHTML = `
+          <div>
+            <h3 class="sheet-section-title">KD 位階與短線熱度</h3>
+            <div class="kd-meter">
+              <div class="kd-meter-head">
+                <span class="kd-meter-label">台股慣例 KD (9, 3, 3)</span>
+                <span class="kd-meter-val ${lvl}" style="font-size:15px;">K ${fmtNum(item.k, 2)}</span>
+              </div>
+              <div class="kd-track large">
+                <div class="kd-track-zones">
+                  <div class="kd-zone-low"></div>
+                  <div class="kd-zone-mid"></div>
+                  <div class="kd-zone-hot"></div>
+                </div>
+                <div class="kd-fill ${lvl}" style="width:${width.toFixed(1)}%"></div>
+              </div>
+              <div class="kd-scale-ticks">
+                <span>0</span><span>40 買點</span><span>50 門檻</span><span>70 賣點</span><span>85 過熱</span><span>100</span>
+              </div>
             </div>
           </div>
+
+          <div>
+            <h3 class="sheet-section-title">成立以來定額含息對決 0050</h3>
+            <div class="compare-bars">
+              <div class="compare-item">
+                <div class="compare-head">
+                  <span>${escapeHtml(item.display_code)} 累計報酬</span>
+                  <span class="mono">${fmtRatioPct(si, 1, true)}</span>
+                </div>
+                <div class="compare-track"><div class="compare-fill ${si !== null && si < 0 ? 'neg' : ''}" style="width:${siPctW.toFixed(1)}%"></div></div>
+              </div>
+              <div class="compare-item">
+                <div class="compare-head">
+                  <span style="color:var(--text-muted);">0050 同期報酬</span>
+                  <span class="mono" style="color:var(--text-muted);">${fmtRatioPct(br, 1, true)}</span>
+                </div>
+                <div class="compare-track"><div class="compare-fill base ${br !== null && br < 0 ? 'neg' : ''}" style="width:${brPctW.toFixed(1)}%"></div></div>
+              </div>
+              <div class="compare-head" style="padding-top:4px;font-size:12px;">
+                <span style="color:var(--text-muted);">超額報酬差：<strong class="mono" style="color:var(--text);">${fmtRatioPct(item.excess_return, 1, true)}</strong></span>
+                <span style="color:var(--text-muted);">累計配息：<strong class="mono" style="color:var(--text);">$${fmtNum(item.cumulative_dividend, 3)}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="sheet-section-title">波段加碼回測指標</h3>
+            <div class="detail-grid">
+              <div class="detail-cell">
+                <span class="detail-label">年化報酬率</span>
+                <span class="detail-val">${item.annualized_return !== null ? fmtPct(item.annualized_return, 1) : '-'}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">單次平均報酬</span>
+                <span class="detail-val">${fmtPct(item.avg_return, 2)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">回測勝率</span>
+                <span class="detail-val">${fmtPct(item.win_rate, 1)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">進場次數</span>
+                <span class="detail-val">${fmtNum(item.trades, 0)} 次</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">平均持有天數</span>
+                <span class="detail-val">${fmtNum(item.avg_hold_days, 1)} 天</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">最大 / 最小報酬</span>
+                <span class="detail-val" style="font-size:12px;">${fmtPct(item.max_return, 1, true)} / ${fmtPct(item.min_return, 1, true)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="sheet-section-title">均線位階與流動性</h3>
+            <div class="detail-grid">
+              <div class="detail-cell">
+                <span class="detail-label">20 日均線 (20DMA)</span>
+                <span class="detail-val">$${fmtNum(item.ma20, 2)}</span>
+                <span class="detail-sub">乖離 ${fmtPct(maBias, 2, true)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">布林下軌</span>
+                <span class="detail-val">$${fmtNum(item.lower_band, 2)}</span>
+                <span class="detail-sub">距離 ${fmtPct(lbBias, 2, true)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">20 日均額</span>
+                <span class="detail-val">${fmtMoney(item.avg_turnover_20d)}</span>
+                <span class="detail-sub">最新 ${fmtMoney(item.latest_turnover)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">首次低檔入選日</span>
+                <span class="detail-val" style="font-size:12.5px;">${escapeHtml(item.first_added_date || '—')}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">累計總報酬</span>
+                <span class="detail-val">${fmtPct(item.total_return, 1)}</span>
+              </div>
+              <div class="detail-cell">
+                <span class="detail-label">市場 / 完整代號</span>
+                <span class="detail-val" style="font-size:12px;">${escapeHtml(item.code)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sheet-links">
+            <button type="button" class="sheet-link-btn primary" id="copyCodeBtn" data-copy="${escapeHtml(item.display_code)}">複製代號</button>
+            <a class="sheet-link-btn" href="${yahooUrl}" target="_blank" rel="noopener noreferrer">Yahoo 股市 ↗</a>
+            <a class="sheet-link-btn" href="${goodinfoUrl}" target="_blank" rel="noopener noreferrer">Goodinfo ↗</a>
+          </div>
         `;
-      }).join('');
 
-      // 2. 表格模式 (套用相較 0050 動態色彩強調)
-      tbody.innerHTML = list.map(item => {
-        const isValue = isValueTarget(item);
-        const isHeated = item['K值'] >= 85;
-        const { avgRetColor, annualColor, winRateColor } = getCompareColors(item);
+        document.getElementById('sheetBackdrop').classList.add('open');
+        const sheet = document.getElementById('detailSheet');
+        sheet.classList.add('open');
+        sheet.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+      }
 
-        let statusTag = '<span class="text-slate-500 text-[11px]">-</span>';
-        if (isValue) {
-          statusTag = '<span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[11px]">🏆 布局價值</span>';
-        } else if (isHeated) {
-          statusTag = '<span class="px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20 text-[11px]">🔥 位階升溫</span>';
-        } else if (item['評分'] === 2) {
-          statusTag = '<span class="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[11px]">勝 0050</span>';
+      function closeDetailSheet() {
+        document.getElementById('sheetBackdrop').classList.remove('open');
+        const sheet = document.getElementById('detailSheet');
+        sheet.classList.remove('open');
+        sheet.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        state.activeCode = null;
+      }
+
+      /* ---------- Render All ---------- */
+      function renderAll() {
+        renderOverview();
+        renderExplore();
+        renderWatchlist();
+        setTab(state.tab, false);
+      }
+
+      /* ---------- Event Wiring ---------- */
+      document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+      document.getElementById('refreshBtn').addEventListener('click', () => loadData(true));
+      document.getElementById('retryBtn').addEventListener('click', () => loadData(true));
+
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.addEventListener('click', () => setTab(btn.dataset.tab));
+      });
+
+      document.getElementById('kpiValueBtn').addEventListener('click', () => {
+        state.filter = 'value';
+        renderExplore();
+        setTab('explore');
+      });
+      document.getElementById('kpiHeatedBtn').addEventListener('click', () => {
+        state.filter = 'heated';
+        renderExplore();
+        setTab('explore');
+      });
+      document.getElementById('goExploreBtn').addEventListener('click', () => {
+        state.filter = 'all';
+        renderExplore();
+        setTab('explore');
+      });
+
+      document.getElementById('benchmarkBar').addEventListener('click', (e) => {
+        const code = e.currentTarget.dataset.code;
+        if (code) openDetailSheet(code);
+      });
+
+      // Delegated clicks for star buttons, cards, alert pills, table rows, copy code
+      document.addEventListener('click', (e) => {
+        const starBtn = e.target.closest('[data-star]');
+        if (starBtn) {
+          e.stopPropagation();
+          toggleStar(starBtn.dataset.star);
+          return;
         }
-
-        return `
-          <tr class="hover:bg-slate-850/60 transition group">
-            <td class="py-2.5 px-3.5 sticky-col border-r border-slate-800/80">
-              <div class="font-bold text-white text-xs">${item.ticker}</div>
-              <div class="text-[10px] text-slate-400 font-mono">${item.code}</div>
-            </td>
-            <!-- 1. 現價 -->
-            <td class="py-2.5 px-3.5 text-right font-mono font-bold text-slate-100">$${formatNum(item.price, 2)}</td>
-            <!-- 2. K值 -->
-            <td class="py-2.5 px-3.5 text-center">
-              <span class="inline-block px-1.5 py-0.5 rounded border text-[11px] font-mono font-semibold ${getKDClass(item['K值'])}">
-                ${formatNum(item['K值'], 1)}
-              </span>
-            </td>
-            <!-- 3. 平均報酬率 -->
-            <td class="py-2.5 px-3.5 text-right font-mono font-bold ${avgRetColor}">${formatNum(item['平均報酬率(%)'], 2)}%</td>
-            <!-- 4. 月均金額 -->
-            <td class="py-2.5 px-3.5 text-right font-mono text-slate-400">${formatMoney(item['平均成交金額'])}</td>
-            <!-- 5. 年化報酬率 -->
-            <td class="py-2.5 px-3.5 text-right font-mono font-bold ${annualColor}">${formatNum(Math.round(item['年化報酬率']), 0)}%</td>
-            <!-- 6. 交易次數 -->
-            <td class="py-2.5 px-3.5 text-right font-mono text-slate-400">${formatNum(item['進場次數'], 0)}</td>
-            <!-- 7. 勝率 -->
-            <td class="py-2.5 px-3.5 text-right font-mono font-semibold ${winRateColor}">
-              ${formatNum(item['勝率(%)'], 1)}%
-            </td>
-            <!-- 8. 勝大盤差 -->
-            <td class="py-2.5 px-3.5 text-right font-mono text-slate-300">+${formatNum(item['報酬差'] * 100, 1)}%</td>
-            <!-- 9. 入選日 -->
-            <td class="py-2.5 px-3.5 text-center font-mono text-slate-400 text-[11px]">${item['首次加入日期']}</td>
-            <!-- 10. 狀態 -->
-            <td class="py-2.5 px-3.5 text-center">${statusTag}</td>
-          </tr>
-        `;
-      }).join('');
-    }
-
-    // 更新排序狀態顯示 (同步表頭箭頭與下拉選單)
-    function updateSortUI() {
-      // 1. 同步下拉選單
-      const sortSelect = document.getElementById('sortSelect');
-      if (sortSelect && sortSelect.value !== sortColumn) {
-        sortSelect.value = sortColumn;
-      }
-
-      // 2. 更新按鈕升降文字
-      const sortDirText = document.getElementById('sortDirectionText');
-      if (sortDirText) {
-        sortDirText.innerText = sortAsc ? '升冪 ▲' : '降冪 ▼';
-      }
-
-      // 3. 更新表格欄位箭頭
-      const columns = ['code', 'price', 'K值', '平均報酬率(%)', '平均成交金額', '年化報酬率', '進場次數', '勝率(%)', '報酬差', '首次加入日期'];
-      columns.forEach(col => {
-        const indicator = document.getElementById('sortIndicator-' + col);
-        if (indicator) {
-          if (sortColumn === col) {
-            indicator.innerText = sortAsc ? '▲' : '▼';
+        const copyBtn = e.target.closest('[data-copy]');
+        if (copyBtn) {
+          const text = copyBtn.dataset.copy;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => showToast(`已複製代號：${text}`)).catch(() => showToast(`代號：${text}`));
           } else {
-            indicator.innerText = '';
+            showToast(`代號：${text}`);
+          }
+          return;
+        }
+        const codeEl = e.target.closest('[data-code]');
+        if (codeEl) {
+          openDetailSheet(codeEl.dataset.code);
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.activeCode) {
+          closeDetailSheet();
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('article.etf-card[data-code]')) {
+          e.preventDefault();
+          openDetailSheet(e.target.dataset.code);
+        }
+      });
+
+      // Search with debounce
+      let searchTimer = null;
+      const searchInput = document.getElementById('searchInput');
+      const searchClearBtn = document.getElementById('searchClearBtn');
+      searchInput.addEventListener('input', () => {
+        searchClearBtn.classList.toggle('hidden', !searchInput.value);
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          state.search = searchInput.value;
+          renderExplore();
+        }, 120);
+      });
+      searchClearBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        state.search = '';
+        searchClearBtn.classList.add('hidden');
+        renderExplore();
+        searchInput.focus();
+      });
+
+      document.querySelectorAll('#filterChips .filter-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.filter = btn.dataset.filter;
+          renderExplore();
+        });
+      });
+
+      document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.viewMode = btn.dataset.view;
+          state.userPickedView = true;
+          renderExplore();
+        });
+      });
+
+      document.getElementById('sortSelect').addEventListener('change', (e) => {
+        state.sortCol = e.target.value;
+        renderExplore();
+      });
+      document.getElementById('sortDirBtn').addEventListener('click', () => {
+        state.sortAsc = !state.sortAsc;
+        renderExplore();
+      });
+
+      document.querySelectorAll('.data-table thead th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          const col = th.dataset.sort;
+          if (state.sortCol === col) state.sortAsc = !state.sortAsc;
+          else { state.sortCol = col; state.sortAsc = col === 'display_code'; }
+          renderExplore();
+        });
+      });
+
+      const advToggleBtn = document.getElementById('advToggleBtn');
+      const advPanel = document.getElementById('advPanel');
+      advToggleBtn.addEventListener('click', () => {
+        const hidden = advPanel.classList.toggle('hidden');
+        advToggleBtn.setAttribute('aria-expanded', String(!hidden));
+      });
+
+      ['filterKD', 'filterExcess', 'filterTrades', 'filterTurnover'].forEach(id => {
+        document.getElementById(id).addEventListener('change', renderExplore);
+      });
+
+      document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+        searchInput.value = '';
+        state.search = '';
+        searchClearBtn.classList.add('hidden');
+        state.filter = 'all';
+        document.getElementById('filterKD').value = 'all';
+        document.getElementById('filterExcess').value = 'all';
+        document.getElementById('filterTrades').value = 'all';
+        document.getElementById('filterTurnover').value = 'all';
+        renderExplore();
+      });
+
+      document.getElementById('clearWatchlistBtn').addEventListener('click', () => {
+        state.watchlist.clear();
+        saveWatchlist();
+        renderAll();
+        showToast('已清空自選清單');
+      });
+
+      document.getElementById('sheetBackdrop').addEventListener('click', closeDetailSheet);
+      document.getElementById('sheetCloseBtn').addEventListener('click', closeDetailSheet);
+      document.getElementById('sheetStarBtn').addEventListener('click', () => {
+        if (state.activeCode) toggleStar(state.activeCode);
+      });
+
+      window.addEventListener('resize', () => {
+        if (!state.userPickedView) {
+          const next = window.innerWidth < 768 ? 'card' : 'table';
+          if (next !== state.viewMode) {
+            state.viewMode = next;
+            if (state.items.length) renderExplore();
           }
         }
       });
-    }
 
-    // 處理排序選單切換
-    function handleSortSelect(col) {
-      sortColumn = col;
-      renderListAndTable();
-    }
+      window.addEventListener('hashchange', applyHashRoute);
 
-    // 切換升降冪
-    function toggleSortDirection() {
-      sortAsc = !sortAsc;
-      renderListAndTable();
-    }
-
-    // 表格點擊表頭排序
-    function sortTable(col) {
-      if (sortColumn === col) {
-        sortAsc = !sortAsc;
-      } else {
-        sortColumn = col;
-        sortAsc = false;
-      }
-      renderListAndTable();
-    }
-
-    // 進階條件開關切換
-    function toggleAdvancedFilter() {
-      const panel = document.getElementById('advancedFilterPanel');
-      panel.classList.toggle('hidden');
-    }
-
-    // 一鍵重設所有篩選條件
-    function resetAllFilters() {
-      document.getElementById('searchInput').value = '';
-      document.getElementById('filterKD').value = 'all';
-      document.getElementById('filterExcessRet').value = 'all';
-      document.getElementById('filterTrades').value = 'all';
-      document.getElementById('filterVol').value = 'all';
-      setFilter('all');
-    }
-
-    // 快捷標籤切換
-    function setFilter(type) {
-      currentFilter = type;
-      document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.classList.remove('bg-slate-800', 'text-white', 'font-medium');
-        btn.classList.add('bg-slate-950', 'border', 'border-slate-800', 'text-slate-400');
-      });
-      const activeBtn = document.getElementById('filterBtn-' + type);
-      if (activeBtn) {
-        activeBtn.classList.remove('bg-slate-950', 'border', 'border-slate-800', 'text-slate-400');
-        activeBtn.classList.add('bg-slate-800', 'text-white', 'font-medium');
-      }
-      renderListAndTable();
-    }
-
-    // 檢視模式切換
-    function setViewMode(mode) {
-      currentViewMode = mode;
-      const cardView = document.getElementById('listViewContainer');
-      const tableView = document.getElementById('tableViewContainer');
-      const btnCard = document.getElementById('viewBtn-card');
-      const btnTable = document.getElementById('viewBtn-table');
-
-      if (mode === 'card') {
-        cardView.classList.remove('hidden');
-        tableView.classList.add('hidden');
-        btnCard.className = 'px-2.5 py-1 rounded bg-slate-800 text-white font-medium transition flex items-center gap-1';
-        btnTable.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition flex items-center gap-1';
-      } else {
-        cardView.classList.add('hidden');
-        tableView.classList.remove('hidden');
-        btnTable.className = 'px-2.5 py-1 rounded bg-slate-800 text-white font-medium transition flex items-center gap-1';
-        btnCard.className = 'px-2.5 py-1 rounded text-slate-400 hover:text-white transition flex items-center gap-1';
-      }
-    }
-
-    function renderAll() {
-      renderKPIsAndCards();
-      renderListAndTable();
-      setViewMode(currentViewMode);
-      setMainTab(currentMainTab);
-      lucide.createIcons();
-    }
-
-    document.getElementById('searchInput').addEventListener('input', () => {
-      renderListAndTable();
-    });
-
-    window.addEventListener('resize', () => {
-      if (window.innerWidth >= 1024 && currentViewMode === 'card') {
-        setViewMode('table');
-      }
-    });
-
-    window.addEventListener('DOMContentLoaded', () => {
-      loadExcelData();
-    });
+      // Initialize theme icons & boot
+      applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+      applyHashRoute();
+      loadData(false);
+    })();
   </script>
 </body>
 </html>
