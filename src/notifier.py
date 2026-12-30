@@ -10,6 +10,7 @@ import pandas as pd
 import requests
 
 from src.config import (
+    BENCHMARK_TICKER,
     DEFAULT_ACTIONS_URL,
     DEFAULT_DASHBOARD_URL,
     EXCESS_RETURN_MIN,
@@ -148,20 +149,29 @@ def build_daily_messages(
     max_len: int = TELEGRAM_MAX_LEN,
 ) -> List[str]:
     """Build compact Template B Telegram HTML message(s), safely chunked <= max_len."""
-    win_base_df = result[
-        (result["K值"] < K_THRESHOLD)
-        & (result["評分"] == 2)
-        & (result["報酬差"] >= EXCESS_RETURN_MIN)
+    if "勝過大盤" in result.columns:
+        scoped_df = result[
+            result["勝過大盤"].fillna(False).astype(bool)
+            | (result.index == BENCHMARK_TICKER)
+        ]
+    else:
+        scoped_df = result
+
+    win_base_df = scoped_df[
+        (scoped_df.index != BENCHMARK_TICKER)
+        & (scoped_df["K值"] < K_THRESHOLD)
+        & (scoped_df["評分"] == 2)
+        & (scoped_df["報酬差"] >= EXCESS_RETURN_MIN)
     ].sort_values(by=["年化報酬率"], ascending=False, na_position="last")
 
-    heated_df = result[result["K值"] >= HEATED_K_THRESHOLD].sort_values(
+    heated_df = scoped_df[scoped_df["K值"] >= HEATED_K_THRESHOLD].sort_values(
         by=["K值"], ascending=False, na_position="last"
     )
 
     blocks: List[str] = [
         (
             f"📈 <b>ETF 動態清單 · {_esc(today_str)}</b>\n"
-            f"總覽：候選 <code>{len(result)}</code> 檔"
+            f"總覽：候選 <code>{len(scoped_df)}</code> 檔"
             f" ｜ 🏆 布局 <code>{len(win_base_df)}</code>"
             f" ｜ 🔥 升溫 <code>{len(heated_df)}</code>"
         ),

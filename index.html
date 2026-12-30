@@ -66,6 +66,8 @@
       --rose-soft: rgba(251, 113, 133, 0.13);
       --gold: #facc15;
       --gold-soft: rgba(250, 204, 21, 0.13);
+      --violet: #a78bfa;
+      --violet-soft: rgba(167, 139, 250, 0.14);
 
       --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
       --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
@@ -101,6 +103,8 @@
       --rose-soft: rgba(225, 29, 72, 0.1);
       --gold: #ca8a04;
       --gold-soft: rgba(234, 179, 8, 0.14);
+      --violet: #7c3aed;
+      --violet-soft: rgba(124, 58, 237, 0.10);
 
       --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
       --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.12);
@@ -764,6 +768,22 @@
       color: var(--text-muted);
     }
 
+    .status-tag.beat {
+      background: var(--violet-soft);
+      color: var(--violet);
+    }
+
+    .market-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-faint);
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+
     .ticker-name {
       margin: 0;
       font-size: 15px;
@@ -801,6 +821,34 @@
       margin-top: 2px;
       font-family: var(--font-mono);
     }
+
+    .price-change,
+    .bm-change,
+    .sheet-change {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .price-change {
+      font-size: 11px;
+      margin-top: 3px;
+      line-height: 1.2;
+    }
+
+    .bm-change {
+      font-size: 10.5px;
+      line-height: 1.2;
+    }
+
+    .sheet-change {
+      font-size: 13px;
+    }
+
+    /* Taiwan stock convention: red up, green down */
+    .chg-up { color: var(--rose); }
+    .chg-down { color: var(--emerald); }
+    .chg-flat { color: var(--text-muted); }
 
     .star-btn {
       width: 32px;
@@ -981,6 +1029,15 @@
     .change-pill.removed {
       background: var(--rose-soft);
       color: var(--rose);
+    }
+
+    button.change-pill {
+      transition: transform 120ms ease, filter var(--transition);
+    }
+
+    button.change-pill:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
     }
 
     /* ============================================================
@@ -1557,7 +1614,8 @@
     .sheet-price-row {
       display: flex;
       align-items: baseline;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 4px 10px;
       margin-top: 6px;
     }
 
@@ -1916,16 +1974,16 @@
 
       <!-- 4 KPI Cards -->
       <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-label"><span>候選標的數</span></div>
+        <button type="button" class="kpi-card" id="kpiQualifiedBtn">
+          <div class="kpi-label"><span>入選標的數</span><span>→</span></div>
           <div class="kpi-value" id="kpiTotal">--</div>
-          <div class="kpi-hint">同期勝過或平齊 0050</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label"><span>平均年化報酬</span></div>
-          <div class="kpi-value accent" id="kpiAvgAnn">--%</div>
-          <div class="kpi-hint" id="kpiTopAnn">最高：--</div>
-        </div>
+          <div class="kpi-hint">同期勝過 ≥ 10% 或基準 0050</div>
+        </button>
+        <button type="button" class="kpi-card" id="kpiAllEtfBtn">
+          <div class="kpi-label"><span>ETF總數</span><span>→</span></div>
+          <div class="kpi-value accent" id="kpiAllEtf">--</div>
+          <div class="kpi-hint" id="kpiMarketSplit">上市 -- · 上櫃 --</div>
+        </button>
         <button type="button" class="kpi-card" id="kpiValueBtn">
           <div class="kpi-label"><span>🏆 布局價值</span><span>→</span></div>
           <div class="kpi-value emerald" id="kpiValue">--</div>
@@ -1934,7 +1992,7 @@
         <button type="button" class="kpi-card" id="kpiHeatedBtn">
           <div class="kpi-label"><span>🔥 位階升溫</span><span>→</span></div>
           <div class="kpi-value amber" id="kpiHeated">--</div>
-          <div class="kpi-hint">K ≥ 85 留意追高</div>
+          <div class="kpi-hint">入選標的 K ≥ 85 留意追高</div>
         </button>
       </div>
 
@@ -1952,6 +2010,7 @@
           <div class="bm-item">
             <span class="bm-label">現價</span>
             <span class="bm-val" id="bmPrice">--</span>
+            <span class="bm-change" id="bmChange"></span>
           </div>
           <div class="bm-item">
             <span class="bm-label">K值</span>
@@ -1987,7 +2046,7 @@
             <h2 class="section-title">🔥 位階升溫標的</h2>
             <span class="count-tag rose" id="heatedCountTag">0 檔</span>
           </div>
-          <span class="section-desc">K值 ≥ 85，留意短線調節或避免追高</span>
+          <span class="section-desc">入選標的 K值 ≥ 85，留意短線調節或避免追高</span>
         </div>
         <div class="cards-grid" id="heatedCards"></div>
       </div>
@@ -2019,7 +2078,7 @@
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
             </span>
-            <input type="search" id="searchInput" class="search-input" placeholder="搜尋代號或名稱..." autocomplete="off">
+            <input type="search" id="searchInput" class="search-input" placeholder="搜尋全台股上市櫃 ETF 代號或名稱..." autocomplete="off">
             <button type="button" id="searchClearBtn" class="search-clear hidden" aria-label="清除搜尋">×</button>
           </div>
           <div class="view-toggle" role="group" aria-label="檢視模式">
@@ -2030,6 +2089,7 @@
 
         <div class="chip-row no-scrollbar" id="filterChips" role="group" aria-label="快速篩選">
           <button type="button" class="filter-chip active" data-filter="all">全部 <span class="chip-count" id="chipCount-all">0</span></button>
+          <button type="button" class="filter-chip" data-filter="beat_market">🏅 勝過大盤 <span class="chip-count" id="chipCount-beat_market">0</span></button>
           <button type="button" class="filter-chip" data-filter="value">🏆 布局價值 <span class="chip-count" id="chipCount-value">0</span></button>
           <button type="button" class="filter-chip" data-filter="heated">🔥 位階升溫 <span class="chip-count" id="chipCount-heated">0</span></button>
           <button type="button" class="filter-chip" data-filter="watchlist">★ 自選 <span class="chip-count" id="chipCount-watchlist">0</span></button>
@@ -2044,6 +2104,7 @@
                 <option value="avg_return">平均報酬率</option>
                 <option value="annualized_return">年化報酬率</option>
                 <option value="price">現價</option>
+                <option value="daily_change_pct">單日漲幅</option>
                 <option value="k">K值</option>
                 <option value="avg_turnover_20d">月均金額</option>
                 <option value="trades">交易次數</option>
@@ -2077,6 +2138,7 @@
             <label class="field-label" for="filterExcess">勝大盤差門檻</label>
             <select id="filterExcess" class="field-select">
               <option value="all">不限</option>
+              <option value="0.1">≥ +10%</option>
               <option value="0.2">≥ +20%</option>
               <option value="0.5">≥ +50%</option>
               <option value="1">≥ +100%</option>
@@ -2118,6 +2180,7 @@
               <tr>
                 <th class="sticky-col left" data-sort="display_code">名稱 / 代號<span class="sort-arrow" id="arrow-display_code"></span></th>
                 <th data-sort="price">現價<span class="sort-arrow" id="arrow-price"></span></th>
+                <th data-sort="daily_change_pct">單日漲幅<span class="sort-arrow" id="arrow-daily_change_pct"></span></th>
                 <th class="center" data-sort="k">K值<span class="sort-arrow" id="arrow-k"></span></th>
                 <th data-sort="avg_return">平均報酬率<span class="sort-arrow" id="arrow-avg_return"></span></th>
                 <th data-sort="annualized_return">年化報酬率<span class="sort-arrow" id="arrow-annualized_return"></span></th>
@@ -2195,6 +2258,7 @@
         <h2 class="sheet-title" id="sheetTitle">--</h2>
         <div class="sheet-price-row">
           <span class="sheet-price" id="sheetPrice">--</span>
+          <span class="sheet-change mono" id="sheetChange"></span>
           <span class="mono" style="font-size:12px;color:var(--text-muted);" id="sheetMarketDate"></span>
         </div>
       </div>
@@ -2293,6 +2357,33 @@
         return fmtNum(n, 0);
       }
 
+      function fmtPrice(val, decimals = 2) {
+        const n = toNum(val);
+        if (n === null) return '-';
+        return '$' + fmtNum(n, decimals);
+      }
+
+      function changeClass(pct) {
+        const n = toNum(pct);
+        if (n === null || n === 0) return 'chg-flat';
+        return n > 0 ? 'chg-up' : 'chg-down';
+      }
+
+      function fmtDailyChangePct(pct) {
+        const n = toNum(pct);
+        if (n === null) return '-';
+        if (n > 0) return '▲ +' + fmtNum(n, 2) + '%';
+        if (n < 0) return '▼ ' + fmtNum(n, 2) + '%';
+        return '0.00%';
+      }
+
+      function fmtDailyChangeVal(chg) {
+        const n = toNum(chg);
+        if (n === null) return '';
+        const sign = n > 0 ? '+' : '';
+        return sign + fmtNum(n, 2);
+      }
+
       function kdLevel(k) {
         const n = toNum(k);
         if (n === null) return 'mid';
@@ -2355,18 +2446,62 @@
       }
 
       /* ---------- Data Loading (JSON Fast Path + Lazy Excel Fallback) ---------- */
+      function computeBeatMarket(item) {
+        const isBm = Boolean(item.is_benchmark || item.code === '0050.TW');
+        if (isBm) return false;
+        const si = toNum(item.since_inception_return);
+        const score = Math.round(toNum(item.score) ?? 0);
+        const k = toNum(item.k);
+        const win = toNum(item.win_rate);
+        const avg = toNum(item.avg_return);
+        const ex = toNum(item.excess_return);
+        return (
+          si !== null && si > 0 &&
+          score === 2 &&
+          k !== null && k > 0 &&
+          win !== null && win > 0 &&
+          avg !== null && avg > 0 &&
+          ex !== null && ex >= 0.1
+        );
+      }
+
+      function normalizeJsonItem(raw) {
+        const code = String(raw?.code || '').trim();
+        const isBenchmark = Boolean(raw?.is_benchmark || code === '0050.TW');
+        const kVal = toNum(raw?.k);
+        const base = {
+          ...raw,
+          code,
+          display_code: raw?.display_code || stripSuffix(code),
+          market: raw?.market || (code.endsWith('.TWO') ? 'TPEx' : 'TWSE'),
+          daily_change_pct: toNum(raw?.daily_change_pct),
+          daily_change: toNum(raw?.daily_change),
+          k: kVal,
+          is_benchmark: isBenchmark,
+        };
+        const isBeat = typeof raw?.is_beat_market === 'boolean'
+          ? (raw.is_beat_market && !isBenchmark)
+          : computeBeatMarket(base);
+        base.is_beat_market = isBeat;
+        base.is_value = isBeat && kVal !== null && kVal < 50;
+        base.is_heated = kVal !== null && kVal >= 85;
+        return base;
+      }
+
       function normalizeExcelRow(row) {
         const rawCode = String(row['__EMPTY'] || row['Unnamed: 0'] || row['代號'] || row['code'] || Object.values(row)[0] || '').trim();
         const kVal = toNum(row['K值']);
         const score = Math.round(toNum(row['評分']) ?? 0);
-        const excess = toNum(row['報酬差']) ?? 0;
+        const excess = toNum(row['報酬差']);
         const firstDate = row['首次加入日期'] ? String(row['首次加入日期']).trim().slice(0, 10) : null;
-        return {
+        const item = {
           code: rawCode,
           display_code: stripSuffix(rawCode),
           market: rawCode.endsWith('.TWO') ? 'TPEx' : 'TWSE',
           name: String(row['ticker'] || '').trim(),
           price: toNum(row['price']),
+          daily_change_pct: toNum(row['單日漲幅(%)']),
+          daily_change: toNum(row['單日漲跌']),
           k: kVal,
           score,
           since_inception_return: toNum(row['成立以來報酬']),
@@ -2390,12 +2525,15 @@
           price_to_ma20: toNum(row['p_20dma']),
           price_to_lower_band: toNum(row['p_Lower_band']),
           first_added_date: firstDate || null,
-          // Decision 2 Option A: excludes 0050.TW
-          is_value: kVal !== null && kVal < 50 && score === 2 && excess >= 0.1,
-          is_heated: kVal !== null && kVal >= 85,
           is_new: false,
           is_benchmark: rawCode === '0050.TW',
         };
+        const isBeat = computeBeatMarket(item);
+        item.is_beat_market = isBeat;
+        // Decision 2 Option A: excludes 0050.TW
+        item.is_value = isBeat && kVal !== null && kVal < 50;
+        item.is_heated = kVal !== null && kVal >= 85;
+        return item;
       }
 
       function loadScriptOnce(src) {
@@ -2425,15 +2563,19 @@
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: null });
         const items = rows.map(normalizeExcelRow).filter(it => it.code);
-        const annVals = items.map(it => it.annualized_return).filter(v => v !== null);
+        const qualified = items.filter(it => it.is_beat_market || it.is_benchmark);
+        const annVals = qualified.map(it => it.annualized_return).filter(v => v !== null);
         return {
           meta: {
-            schema_version: 1,
+            schema_version: 2,
             updated_at_tw: null,
             market_date: null,
             total_count: items.length,
+            qualified_count: qualified.length,
+            beat_market_count: items.filter(it => it.is_beat_market).length,
             value_count: items.filter(it => it.is_value).length,
-            heated_count: items.filter(it => it.is_heated).length,
+            heated_count: qualified.filter(it => it.is_heated).length,
+            all_heated_count: items.filter(it => it.is_heated).length,
             avg_annualized_return: annVals.length ? annVals.reduce((a, b) => a + b, 0) / annVals.length : null,
             benchmark_0050: items.find(it => it.is_benchmark) || null,
             added: [],
@@ -2471,8 +2613,11 @@
           }
 
           state.meta = payload.meta || {};
-          state.items = payload.items || [];
-          state.benchmark = state.meta.benchmark_0050 || state.items.find(it => it.is_benchmark || it.display_code === '0050') || null;
+          state.items = (payload.items || []).map(it => state.dataSource === 'json' ? normalizeJsonItem(it) : it);
+          const rawBm = state.meta.benchmark_0050;
+          state.benchmark = (rawBm && state.dataSource === 'json' ? normalizeJsonItem(rawBm) : rawBm)
+            || state.items.find(it => it.is_benchmark || it.display_code === '0050')
+            || null;
 
           updateSyncStatus();
           document.getElementById('skeletonView').classList.add('hidden');
@@ -2528,9 +2673,10 @@
       /* ---------- Card Renderer ---------- */
       function renderStatusTags(item) {
         const tags = [];
+        if (item.is_beat_market) tags.push('<span class="status-tag beat">勝過大盤</span>');
+        if (item.is_benchmark) tags.push('<span class="status-tag bench">基準</span>');
         if (item.is_value) tags.push('<span class="status-tag value">🏆 布局</span>');
         else if (item.is_heated) tags.push('<span class="status-tag heated">🔥 升溫</span>');
-        else if (item.is_benchmark) tags.push('<span class="status-tag bench">基準</span>');
         if (item.is_new) tags.push('<span class="status-tag new">✨ 新進</span>');
         return tags.join('');
       }
@@ -2541,6 +2687,7 @@
         const width = kdPctWidth(item.k);
         const colors = compareClasses(item);
         const codeEsc = escapeHtml(item.code);
+        const chgCls = changeClass(item.daily_change_pct);
 
         return `
           <article class="etf-card" data-code="${codeEsc}" tabindex="0" role="button" aria-label="檢視 ${escapeHtml(item.display_code)} ${escapeHtml(item.name)} 詳情">
@@ -2548,14 +2695,15 @@
               <div class="card-identity">
                 <div class="card-code-row">
                   <span class="ticker-code">${escapeHtml(item.display_code)}</span>
+                  <span class="market-tag">${escapeHtml(item.market === 'TPEx' ? '上櫃' : '上市')}</span>
                   ${renderStatusTags(item)}
                 </div>
                 <h3 class="ticker-name">${escapeHtml(item.name || item.display_code)}</h3>
               </div>
               <div class="card-price-block">
                 <div class="price-text">
-                  <div class="price-val">$${fmtNum(item.price, 2)}</div>
-                  <div class="price-sub">${escapeHtml(item.market === 'TPEx' ? '上櫃' : '上市')}</div>
+                  <div class="price-val">${fmtPrice(item.price, 2)}</div>
+                  <div class="price-change ${chgCls}">${fmtDailyChangePct(item.daily_change_pct)}</div>
                 </div>
                 <button type="button" class="star-btn ${starred ? 'active' : ''}" data-star="${codeEsc}" aria-label="${starred ? '取消收藏' : '加入收藏'} ${escapeHtml(item.display_code)}" aria-pressed="${starred}">
                   ${starSvg(starred)}
@@ -2603,25 +2751,23 @@
 
       /* ---------- Render Overview ---------- */
       function renderOverview() {
+        const qualifiedList = state.items.filter(it => it.is_beat_market || it.is_benchmark);
         const valueList = state.items
           .filter(it => it.is_value)
           .sort((a, b) => (toNum(b.annualized_return) ?? -1e9) - (toNum(a.annualized_return) ?? -1e9));
-        const heatedList = state.items
+        // Overview Heated section stays strictly scoped to 勝過大盤（含 0050）
+        const heatedList = qualifiedList
           .filter(it => it.is_heated)
           .sort((a, b) => (toNum(b.k) ?? -1e9) - (toNum(a.k) ?? -1e9));
 
-        document.getElementById('kpiTotal').textContent = fmtNum(state.items.length, 0);
+        const twseCount = state.items.filter(it => it.market !== 'TPEx').length;
+        const tpexCount = state.items.length - twseCount;
+
+        document.getElementById('kpiTotal').textContent = fmtNum(qualifiedList.length, 0);
+        document.getElementById('kpiAllEtf').textContent = fmtNum(state.items.length, 0);
+        document.getElementById('kpiMarketSplit').textContent = `上市 ${fmtNum(twseCount, 0)} · 上櫃 ${fmtNum(tpexCount, 0)}`;
         document.getElementById('kpiValue').textContent = fmtNum(valueList.length, 0);
         document.getElementById('kpiHeated').textContent = fmtNum(heatedList.length, 0);
-
-        const annVals = state.items.map(it => it.annualized_return).filter(v => v !== null);
-        const avgAnn = annVals.length ? annVals.reduce((a, b) => a + b, 0) / annVals.length : null;
-        document.getElementById('kpiAvgAnn').textContent = avgAnn !== null ? fmtNum(avgAnn, 1) + '%' : '--%';
-
-        const topAnn = [...state.items].sort((a, b) => (toNum(b.annualized_return) ?? -1e9) - (toNum(a.annualized_return) ?? -1e9))[0];
-        document.getElementById('kpiTopAnn').textContent = topAnn && topAnn.annualized_return !== null
-          ? `最高：${topAnn.name || topAnn.display_code} ${Math.round(topAnn.annualized_return)}%`
-          : '最高：--';
 
         // Watchlist signal alert banner
         const alertBox = document.getElementById('watchlistAlert');
@@ -2644,7 +2790,10 @@
           bmBar.classList.remove('hidden');
           document.getElementById('bmCode').textContent = state.benchmark.display_code;
           document.getElementById('bmName').textContent = state.benchmark.name || '元大台灣50';
-          document.getElementById('bmPrice').textContent = '$' + fmtNum(state.benchmark.price, 2);
+          document.getElementById('bmPrice').textContent = fmtPrice(state.benchmark.price, 2);
+          const bmChangeEl = document.getElementById('bmChange');
+          bmChangeEl.textContent = fmtDailyChangePct(state.benchmark.daily_change_pct);
+          bmChangeEl.className = 'bm-change ' + changeClass(state.benchmark.daily_change_pct);
           document.getElementById('bmK').textContent = fmtNum(state.benchmark.k, 1);
           document.getElementById('bmAnn').textContent = state.benchmark.annualized_return !== null
             ? Math.round(state.benchmark.annualized_return) + '%'
@@ -2662,16 +2811,25 @@
         const valueEl = document.getElementById('valueCards');
         valueEl.innerHTML = valueList.length
           ? valueList.map(renderEtfCard).join('')
-          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日無符合條件之低檔布局標的</p><p class="empty-state-desc">目前候選多處於升溫或整理區間，可前往探索頁調整 KD 條件觀察。</p></div>`;
+          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日無符合條件之低檔布局標的</p><p class="empty-state-desc">目前入選標的處於升溫或整理區間，可前往探索頁調整 KD 條件觀察。</p></div>`;
 
         const heatedEl = document.getElementById('heatedCards');
         heatedEl.innerHTML = heatedList.length
           ? heatedList.map(renderEtfCard).join('')
-          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日無 K ≥ 85 過熱標的</p><p class="empty-state-desc">短線無明顯乖離過熱族群。</p></div>`;
+          : `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">今日入選標的中無 K ≥ 85 過熱標的</p><p class="empty-state-desc">短線無明顯乖離過熱族群。</p></div>`;
 
-        // Changes section
+        // Changes section (only tracks 勝過大盤 additions/removals)
         const added = state.meta?.added || [];
         const removed = state.meta?.removed || [];
+        const itemCodes = new Set(state.items.map(it => it.code));
+        const renderChangePill = (entry, cls) => {
+          const code = String(entry.code || '').trim();
+          const label = `${escapeHtml(entry.display_code || stripSuffix(code))} ${escapeHtml(entry.name || '')}`;
+          if (itemCodes.has(code)) {
+            return `<button type="button" class="change-pill ${cls}" data-code="${escapeHtml(code)}">${label}</button>`;
+          }
+          return `<span class="change-pill ${cls}">${label}</span>`;
+        };
         const changesSection = document.getElementById('changesSection');
         if (added.length || removed.length) {
           changesSection.classList.remove('hidden');
@@ -2679,9 +2837,7 @@
           if (added.length) {
             addedGroup.classList.remove('hidden');
             document.getElementById('addedTitle').textContent = `今日新增（${added.length} 檔）`;
-            document.getElementById('addedPills').innerHTML = added.map(a =>
-              `<span class="change-pill added">${escapeHtml(a.display_code || stripSuffix(a.code))} ${escapeHtml(a.name || '')}</span>`
-            ).join('');
+            document.getElementById('addedPills').innerHTML = added.map(a => renderChangePill(a, 'added')).join('');
           } else {
             addedGroup.classList.add('hidden');
           }
@@ -2689,9 +2845,7 @@
           if (removed.length) {
             removedGroup.classList.remove('hidden');
             document.getElementById('removedTitle').textContent = `今日移除（${removed.length} 檔）`;
-            document.getElementById('removedPills').innerHTML = removed.map(r =>
-              `<span class="change-pill removed">${escapeHtml(r.display_code || stripSuffix(r.code))} ${escapeHtml(r.name || '')}</span>`
-            ).join('');
+            document.getElementById('removedPills').innerHTML = removed.map(r => renderChangePill(r, 'removed')).join('');
           } else {
             removedGroup.classList.add('hidden');
           }
@@ -2722,6 +2876,7 @@
             const hay = `${item.code} ${item.display_code} ${item.name}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
+          if (state.filter === 'beat_market' && !item.is_beat_market) return false;
           if (state.filter === 'value' && !item.is_value) return false;
           if (state.filter === 'heated' && !item.is_heated) return false;
           if (state.filter === 'watchlist' && !state.watchlist.has(item.code)) return false;
@@ -2757,6 +2912,7 @@
       function renderExplore() {
         const newCount = state.items.filter(it => it.is_new).length;
         document.getElementById('chipCount-all').textContent = state.items.length;
+        document.getElementById('chipCount-beat_market').textContent = state.items.filter(it => it.is_beat_market).length;
         document.getElementById('chipCount-value').textContent = state.items.filter(it => it.is_value).length;
         document.getElementById('chipCount-heated').textContent = state.items.filter(it => it.is_heated).length;
         document.getElementById('chipCount-watchlist').textContent = state.items.filter(it => state.watchlist.has(it.code)).length;
@@ -2770,7 +2926,7 @@
         document.getElementById('sortSelect').value = state.sortCol;
         document.getElementById('sortDirBtn').textContent = state.sortAsc ? '升冪 ▲' : '降冪 ▼';
 
-        const cols = ['display_code', 'price', 'k', 'avg_return', 'annualized_return', 'avg_turnover_20d', 'trades', 'win_rate', 'excess_return', 'first_added_date'];
+        const cols = ['display_code', 'price', 'daily_change_pct', 'k', 'avg_return', 'annualized_return', 'avg_turnover_20d', 'trades', 'win_rate', 'excess_return', 'first_added_date'];
         cols.forEach(c => {
           const el = document.getElementById('arrow-' + c);
           if (el) el.textContent = state.sortCol === c ? (state.sortAsc ? '▲' : '▼') : '';
@@ -2791,7 +2947,7 @@
         if (!list.length) {
           const empty = `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">沒有符合條件的標的</p><p class="empty-state-desc">試著放寬搜尋關鍵字或進階篩選門檻。</p></div>`;
           cardsEl.innerHTML = empty;
-          tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:28px;color:var(--text-muted);">沒有符合條件的標的</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--text-muted);">沒有符合條件的標的</td></tr>`;
           return;
         }
 
@@ -2802,6 +2958,7 @@
           const lvl = kdLevel(item.k);
           const colors = compareClasses(item);
           const codeEsc = escapeHtml(item.code);
+          const chgCls = changeClass(item.daily_change_pct);
           return `
             <tr data-code="${codeEsc}">
               <td class="sticky-col">
@@ -2809,11 +2966,12 @@
                   <button type="button" class="star-btn ${starred ? 'active' : ''}" style="margin:0;width:26px;height:26px;" data-star="${codeEsc}" aria-label="${starred ? '取消收藏' : '加入收藏'} ${escapeHtml(item.display_code)}">${starSvg(starred)}</button>
                   <div>
                     <div class="tbl-title">${escapeHtml(item.name || item.display_code)}</div>
-                    <div class="tbl-code">${escapeHtml(item.display_code)}</div>
+                    <div class="tbl-code">${escapeHtml(item.display_code)} · ${escapeHtml(item.market === 'TPEx' ? '上櫃' : '上市')}</div>
                   </div>
                 </div>
               </td>
-              <td class="mono" style="font-weight:700;">$${fmtNum(item.price, 2)}</td>
+              <td class="mono" style="font-weight:700;">${fmtPrice(item.price, 2)}</td>
+              <td class="mono ${chgCls}" style="font-weight:700;">${fmtDailyChangePct(item.daily_change_pct)}</td>
               <td class="mono" style="text-align:center;">
                 <span class="kd-meter-val ${lvl}">${fmtNum(item.k, 1)}</span>
               </td>
@@ -2873,7 +3031,7 @@
         });
 
         if (updateHash) {
-          const targetHash = valid === 'explore' && (state.filter === 'value' || state.filter === 'heated')
+          const targetHash = valid === 'explore' && ['value', 'heated', 'beat_market'].includes(state.filter)
             ? '#' + state.filter
             : '#' + valid;
           if (location.hash !== targetHash) {
@@ -2891,6 +3049,10 @@
           renderExplore();
         } else if (h === 'heated') {
           state.filter = 'heated';
+          setTab('explore', false);
+          renderExplore();
+        } else if (h === 'beat_market') {
+          state.filter = 'beat_market';
           setTab('explore', false);
           renderExplore();
         } else if (h === 'explore' || h === 'list') {
@@ -2943,7 +3105,14 @@
           `<span class="status-tag bench">${marketLabel}</span>` +
           renderStatusTags(item);
         document.getElementById('sheetTitle').textContent = item.name || item.display_code;
-        document.getElementById('sheetPrice').textContent = '$' + fmtNum(item.price, 2);
+        document.getElementById('sheetPrice').textContent = fmtPrice(item.price, 2);
+        const sheetChangeEl = document.getElementById('sheetChange');
+        const chgPctText = fmtDailyChangePct(item.daily_change_pct);
+        const chgValText = fmtDailyChangeVal(item.daily_change);
+        sheetChangeEl.textContent = toNum(item.daily_change_pct) !== null
+          ? (chgValText ? `${chgPctText} (${chgValText})` : chgPctText)
+          : '';
+        sheetChangeEl.className = 'sheet-change mono ' + changeClass(item.daily_change_pct);
         document.getElementById('sheetMarketDate').textContent = state.meta?.market_date ? `行情日 ${state.meta.market_date}` : '';
         updateSheetStar();
 
@@ -3001,7 +3170,7 @@
               </div>
               <div class="compare-head" style="padding-top:4px;font-size:12px;">
                 <span style="color:var(--text-muted);">超額報酬差：<strong class="mono" style="color:var(--text);">${fmtRatioPct(item.excess_return, 1, true)}</strong></span>
-                <span style="color:var(--text-muted);">累計配息：<strong class="mono" style="color:var(--text);">$${fmtNum(item.cumulative_dividend, 3)}</strong></span>
+                <span style="color:var(--text-muted);">累計配息：<strong class="mono" style="color:var(--text);">${fmtPrice(item.cumulative_dividend, 3)}</strong></span>
               </div>
             </div>
           </div>
@@ -3041,12 +3210,12 @@
             <div class="detail-grid">
               <div class="detail-cell">
                 <span class="detail-label">20 日均線 (20DMA)</span>
-                <span class="detail-val">$${fmtNum(item.ma20, 2)}</span>
+                <span class="detail-val">${fmtPrice(item.ma20, 2)}</span>
                 <span class="detail-sub">乖離 ${fmtPct(maBias, 2, true)}</span>
               </div>
               <div class="detail-cell">
                 <span class="detail-label">布林下軌</span>
-                <span class="detail-val">$${fmtNum(item.lower_band, 2)}</span>
+                <span class="detail-val">${fmtPrice(item.lower_band, 2)}</span>
                 <span class="detail-sub">距離 ${fmtPct(lbBias, 2, true)}</span>
               </div>
               <div class="detail-cell">
@@ -3109,6 +3278,16 @@
         btn.addEventListener('click', () => setTab(btn.dataset.tab));
       });
 
+      document.getElementById('kpiQualifiedBtn').addEventListener('click', () => {
+        state.filter = 'beat_market';
+        renderExplore();
+        setTab('explore');
+      });
+      document.getElementById('kpiAllEtfBtn').addEventListener('click', () => {
+        state.filter = 'all';
+        renderExplore();
+        setTab('explore');
+      });
       document.getElementById('kpiValueBtn').addEventListener('click', () => {
         state.filter = 'value';
         renderExplore();

@@ -189,11 +189,41 @@ def _compute_turnover_series(df_stock: pd.DataFrame) -> pd.Series:
     return close_vol
 
 
+def _get_beat_market_mask(df: pd.DataFrame) -> pd.Series:
+    """Return boolean Series marking ETFs that satisfy all beat-market criteria (excluding 0050.TW)."""
+    if df is None or df.empty:
+        return pd.Series(dtype=bool, index=df.index if df is not None else None)
+    if "勝過大盤" in df.columns:
+        return df["勝過大盤"].fillna(False).astype(bool) & (df.index != BENCHMARK_TICKER)
+
+    mask = pd.Series(df.index != BENCHMARK_TICKER, index=df.index, dtype=bool)
+    if "評分" in df.columns:
+        mask &= pd.to_numeric(df["評分"], errors="coerce") == 2
+    else:
+        mask &= False
+    if "報酬差" in df.columns:
+        mask &= pd.to_numeric(df["報酬差"], errors="coerce") >= EXCESS_RETURN_MIN
+    else:
+        mask &= False
+    for col in ("成立以來報酬", "K值", "勝率(%)", "平均報酬率(%)"):
+        if col in df.columns:
+            mask &= pd.to_numeric(df[col], errors="coerce") > 0
+    return mask.fillna(False)
+
+
+def filter_screened_etfs(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only beat-market ETFs plus the 0050.TW benchmark for Excel/Telegram outputs."""
+    if df is None or df.empty:
+        return df.copy() if df is not None else pd.DataFrame()
+    screened_mask = _get_beat_market_mask(df) | (df.index == BENCHMARK_TICKER)
+    return df.loc[screened_mask].copy()
+
+
 def evaluate_etfs(
     all_data: Dict[str, pd.DataFrame],
     ticker_list: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Score all ETFs vs 0050.TW, compute indicators and backtests, and return filtered result."""
+    """Evaluate all valid ETFs vs 0050.TW, compute indicators/backtests/daily change, and tag beat-market ETFs."""
     if BENCHMARK_TICKER not in all_data:
         raise DataSourceFatalError(
             f"未能順利取得 {BENCHMARK_TICKER} 歷史資料，無法進行基準比較！"
@@ -256,15 +286,10 @@ def evaluate_etfs(
         raise DataSourceFatalError("無任何有效 ETF 可進行報酬比較")
 
     etf_list = pd.DataFrame(etf_list_records).set_index("ticker")
-    mvp_list = etf_list[
-        (etf_list["成立以來報酬"] > 0) & (etf_list["評分"] == 2)
-    ].copy()
-    print(f"滿足正報酬且打敗 0050 的 ETF 共：{len(mvp_list)} 檔")
-
     tech_records: List[Dict[str, Any]] = []
     backtest_records: List[Dict[str, Any]] = []
 
-    for stock in mvp_list.index:
+    for stock in etf_list.index:
         df_stock = all_data[stock]
         close = df_stock["Close"].to_numpy(dtype=float)
         high = df_stock["High"].to_numpy(dtype=float)
@@ -290,11 +315,24 @@ def evaluate_etfs(
             bt_stats["index"] = stock
             backtest_records.append(bt_stats)
 
+        daily_change = np.nan
+        daily_change_pct = np.nan
+        if (
+            len(close) >= 2
+            and np.isfinite(close[-1])
+            and np.isfinite(close[-2])
+            and close[-2] > 0
+        ):
+            daily_change = float(close[-1] - close[-2])
+            daily_change_pct = float((close[-1] - close[-2]) / close[-2] * 100.0)
+
         last_turnover = turnover[-1] if np.isfinite(turnover[-1]) else 0.0
         tech_records.append(
             {
                 "index": stock,
                 "price": float(close[-1]),
+                "單日漲跌": daily_change,
+                "單日漲幅(%)": daily_change_pct,
                 "20dma": float(ma20[-1]),
                 "Lower_band": float(lower_band[-1]),
                 "K值": float(slowk[-1]),
@@ -302,8 +340,20 @@ def evaluate_etfs(
             }
         )
 
-    tech = pd.DataFrame(tech_records).set_index("index") if tech_records else pd.DataFrame(
-        columns=["price", "20dma", "Lower_band", "K值", "成交金額"]
+    tech = (
+        pd.DataFrame(tech_records).set_index("index")
+        if tech_records
+        else pd.DataFrame(
+            columns=[
+                "price",
+                "單日漲跌",
+                "單日漲幅(%)",
+                "20dma",
+                "Lower_band",
+                "K值",
+                "成交金額",
+            ]
+        )
     )
     back_test = (
         pd.DataFrame(backtest_records).set_index("index")
@@ -323,30 +373,41 @@ def evaluate_etfs(
         )
     )
 
-    mvp_list = pd.concat([mvp_list, tech, back_test], axis=1)
-    mvp_list["p_20dma"] = mvp_list["price"] / mvp_list["20dma"]
-    mvp_list["p_Lower_band"] = mvp_list["price"] / mvp_list["Lower_band"]
-
-    result = mvp_list.sort_values(by=["平均報酬率(%)"], ascending=False).copy()
-    result["ticker"] = ticker_list.reindex(result.index)["證券名稱"]
-    result = result[
-        (result["K值"] > 0)
-        & (result["勝率(%)"] > 0)
-        & (result["平均報酬率(%)"] > 0)
-        & ((result["報酬差"] >= EXCESS_RETURN_MIN) | (result["報酬差"] == 0))
-    ].copy()
+    all_df = pd.concat([etf_list, tech, back_test], axis=1)
+    all_df["p_20dma"] = all_df["price"] / all_df["20dma"].replace(0, np.nan)
+    all_df["p_Lower_band"] = all_df["price"] / all_df["Lower_band"].replace(0, np.nan)
+    all_df["ticker"] = ticker_list.reindex(all_df.index)["證券名稱"]
 
     # Single clean annualized return calculation with safe division
-    tot_ret_ratio = result["總報酬率(%)"] / 100.0 + 1.0
-    duration = result["總進場期間"].replace(0, np.nan)
-    positive_mask = (result["總報酬率(%)"] > 0) & duration.notna() & (tot_ret_ratio > 0)
-    annualized = pd.Series(np.nan, index=result.index, dtype=float)
+    tot_ret_ratio = all_df["總報酬率(%)"] / 100.0 + 1.0
+    duration = all_df["總進場期間"].replace(0, np.nan)
+    positive_mask = (all_df["總報酬率(%)"] > 0) & duration.notna() & (tot_ret_ratio > 0)
+    annualized = pd.Series(np.nan, index=all_df.index, dtype=float)
     annualized.loc[positive_mask] = (
         (tot_ret_ratio.loc[positive_mask] ** (365.0 / duration.loc[positive_mask]) - 1.0)
         * 100.0
     )
-    result["年化報酬率"] = annualized.round(2)
-    result["K值"] = result["K值"].astype(float).round(2)
+    all_df["年化報酬率"] = annualized.round(2)
+    all_df["K值"] = pd.to_numeric(all_df["K值"], errors="coerce").round(2)
+    all_df["單日漲幅(%)"] = pd.to_numeric(all_df["單日漲幅(%)"], errors="coerce").round(2)
+
+    all_df["勝過大盤"] = (
+        (all_df.index != BENCHMARK_TICKER)
+        & (all_df["成立以來報酬"] > 0)
+        & (all_df["評分"] == 2)
+        & (all_df["K值"] > 0)
+        & (all_df["勝率(%)"] > 0)
+        & (all_df["平均報酬率(%)"] > 0)
+        & (all_df["報酬差"] >= EXCESS_RETURN_MIN)
+    ).fillna(False)
+
+    result = all_df.sort_values(
+        by=["平均報酬率(%)"], ascending=False, na_position="last"
+    ).copy()
+    print(
+        f"全市場評估完成：共 {len(result)} 檔有效 ETF，"
+        f"其中符合「勝過大盤（≥ {EXCESS_RETURN_MIN * 100:.0f}%）」共 {int(result['勝過大盤'].sum())} 檔"
+    )
 
     return result
 
@@ -356,10 +417,13 @@ def merge_historical_state(
     excel_path: str,
     today_str: str,
 ) -> Tuple[pd.DataFrame, Optional[pd.DataFrame], pd.DataFrame, pd.DataFrame]:
-    """Preserve `首次加入日期` across consecutive low-K days and compute added/removed sets."""
+    """Preserve `首次加入日期` for screened ETFs and compute added/removed sets strictly among beat-market ETFs."""
     out = result.copy()
-    out["首次加入日期"] = np.nan
-    low_k_mask = out["K值"] < K_THRESHOLD
+    out["首次加入日期"] = pd.Series(np.nan, index=out.index, dtype=object)
+
+    curr_beat_mask = _get_beat_market_mask(out)
+    screened_mask = curr_beat_mask | (out.index == BENCHMARK_TICKER)
+    low_k_mask = screened_mask & (pd.to_numeric(out["K值"], errors="coerce") < K_THRESHOLD)
     out.loc[low_k_mask, "首次加入日期"] = today_str
 
     p_result: Optional[pd.DataFrame] = None
@@ -370,19 +434,24 @@ def merge_historical_state(
     if excel_file.exists():
         try:
             p_result = pd.read_excel(excel_file, index_col=0).drop_duplicates()
-            prev_low_k_idx = p_result.index[p_result["K值"] < K_THRESHOLD]
+            prev_beat_mask = _get_beat_market_mask(p_result)
+            prev_screened_mask = prev_beat_mask | (p_result.index == BENCHMARK_TICKER)
+            prev_low_k_idx = p_result.index[
+                prev_screened_mask
+                & (pd.to_numeric(p_result["K值"], errors="coerce") < K_THRESHOLD)
+            ]
             keep_idx = out.index[low_k_mask].intersection(prev_low_k_idx)
             if len(keep_idx) > 0:
                 out.loc[keep_idx, "首次加入日期"] = p_result.loc[
                     keep_idx, "首次加入日期"
                 ]
 
-            curr_s2 = out[out["評分"] == 2]
-            prev_s2 = p_result[p_result["評分"] == 2]
-            insert_idx = curr_s2.index.difference(prev_s2.index)
-            remove_idx = prev_s2.index.difference(curr_s2.index)
-            insert_df = curr_s2.loc[insert_idx].sort_index().copy()
-            remove_df = prev_s2.loc[remove_idx].sort_index().copy()
+            curr_beat = out[curr_beat_mask]
+            prev_beat = p_result[prev_beat_mask]
+            insert_idx = curr_beat.index.difference(prev_beat.index)
+            remove_idx = prev_beat.index.difference(curr_beat.index)
+            insert_df = curr_beat.loc[insert_idx].sort_index().copy()
+            remove_df = prev_beat.loc[remove_idx].sort_index().copy()
         except Exception as exc:
             print(f"⚠️ 讀取歷史清單 {excel_path} 異常，將視為首次建立基準: {exc}")
             p_result = None
@@ -416,16 +485,34 @@ def _clean_str(value: Any) -> str:
 
 
 def _serialize_item(code: str, row: pd.Series, added_set: set) -> Dict[str, Any]:
-    k_val = _clean_number(row.get("K值"), 2) or 0.0
+    k_val = _clean_number(row.get("K值"), 2)
     score = _clean_int(row.get("評分"))
-    excess_ret = _clean_number(row.get("報酬差"), 6) or 0.0
+    si_ret = _clean_number(row.get("成立以來報酬"), 6)
+    excess_ret = _clean_number(row.get("報酬差"), 6)
+    win_rate = _clean_number(row.get("勝率(%)"), 2)
+    avg_ret = _clean_number(row.get("平均報酬率(%)"), 2)
     first_date = _clean_str(row.get("首次加入日期"))
     if len(first_date) >= 10:
         first_date = first_date[:10]
 
-    # Decision 2 Option A: excludes 0050.TW (requires 報酬差 >= 0.1)
-    is_value = (k_val < K_THRESHOLD) and (score == 2) and (excess_ret >= EXCESS_RETURN_MIN)
-    is_heated = k_val >= HEATED_K_THRESHOLD
+    is_benchmark = code == BENCHMARK_TICKER
+    has_beat_col = "勝過大盤" in row.index and pd.notna(row.get("勝過大盤"))
+    if has_beat_col:
+        is_beat_market = bool(row.get("勝過大盤")) and not is_benchmark
+    else:
+        is_beat_market = (
+            (not is_benchmark)
+            and (si_ret is not None and si_ret > 0)
+            and (score == 2)
+            and (k_val is not None and k_val > 0)
+            and (win_rate is not None and win_rate > 0)
+            and (avg_ret is not None and avg_ret > 0)
+            and (excess_ret is not None and excess_ret >= EXCESS_RETURN_MIN)
+        )
+
+    # Decision 2 Option A: excludes 0050.TW (requires beat-market qualification)
+    is_value = is_beat_market and (k_val is not None) and (k_val < K_THRESHOLD)
+    is_heated = (k_val is not None) and (k_val >= HEATED_K_THRESHOLD)
 
     return {
         "code": code,
@@ -433,17 +520,19 @@ def _serialize_item(code: str, row: pd.Series, added_set: set) -> Dict[str, Any]
         "market": market_from_symbol(code),
         "name": _clean_str(row.get("ticker")),
         "price": _clean_number(row.get("price"), 2),
-        "k": _clean_number(row.get("K值"), 2),
+        "daily_change_pct": _clean_number(row.get("單日漲幅(%)"), 2),
+        "daily_change": _clean_number(row.get("單日漲跌"), 2),
+        "k": k_val,
         "score": score,
-        "since_inception_return": _clean_number(row.get("成立以來報酬"), 6),
+        "since_inception_return": si_ret,
         "benchmark_return": _clean_number(row.get("同期大盤報酬"), 6),
         "excess_return": excess_ret,
         "cumulative_dividend": _clean_number(row.get("累計配息"), 4),
         "avg_turnover_20d": _clean_number(row.get("平均成交金額"), 2),
         "latest_turnover": _clean_number(row.get("成交金額"), 2),
         "trades": _clean_int(row.get("進場次數")),
-        "win_rate": _clean_number(row.get("勝率(%)"), 2),
-        "avg_return": _clean_number(row.get("平均報酬率(%)"), 2),
+        "win_rate": win_rate,
+        "avg_return": avg_ret,
         "total_return": _clean_number(row.get("總報酬率(%)"), 2),
         "annualized_return": _clean_number(row.get("年化報酬率"), 2),
         "max_return": _clean_number(row.get("最大報酬率(%)"), 2),
@@ -456,10 +545,11 @@ def _serialize_item(code: str, row: pd.Series, added_set: set) -> Dict[str, Any]
         "price_to_ma20": _clean_number(row.get("p_20dma"), 6),
         "price_to_lower_band": _clean_number(row.get("p_Lower_band"), 6),
         "first_added_date": first_date or None,
+        "is_beat_market": bool(is_beat_market),
         "is_value": bool(is_value),
         "is_heated": bool(is_heated),
         "is_new": code in added_set,
-        "is_benchmark": code == BENCHMARK_TICKER,
+        "is_benchmark": is_benchmark,
     }
 
 
@@ -487,7 +577,7 @@ def build_frontend_payload(
     updated_at_tw: str,
     market_date: str,
 ) -> Dict[str, Any]:
-    """Build strict RFC-8259 JSON payload for index.html fast path."""
+    """Build strict RFC-8259 JSON payload containing full-market ETFs for index.html."""
     added = _serialize_change_list(insert_df)
     removed = _serialize_change_list(remove_df)
     added_set = {item["code"] for item in added}
@@ -497,11 +587,16 @@ def build_frontend_payload(
         for sym, row in result.iterrows()
     ]
 
+    qualified_items = [
+        item for item in items if item["is_beat_market"] or item["is_benchmark"]
+    ]
+    beat_market_count = sum(1 for item in items if item["is_beat_market"])
     value_count = sum(1 for item in items if item["is_value"])
-    heated_count = sum(1 for item in items if item["is_heated"])
+    heated_count = sum(1 for item in qualified_items if item["is_heated"])
+    all_heated_count = sum(1 for item in items if item["is_heated"])
     ann_values = [
         item["annualized_return"]
-        for item in items
+        for item in qualified_items
         if item["annualized_return"] is not None
     ]
     avg_ann = round(sum(ann_values) / len(ann_values), 2) if ann_values else None
@@ -509,12 +604,15 @@ def build_frontend_payload(
 
     return {
         "meta": {
-            "schema_version": 1,
+            "schema_version": 2,
             "updated_at_tw": updated_at_tw,
             "market_date": market_date,
             "total_count": len(items),
+            "qualified_count": len(qualified_items),
+            "beat_market_count": beat_market_count,
             "value_count": value_count,
             "heated_count": heated_count,
+            "all_heated_count": all_heated_count,
             "avg_annualized_return": avg_ann,
             "rules": {
                 "k_threshold": K_THRESHOLD,
@@ -541,8 +639,9 @@ def export_outputs(
     updated_at_tw: str,
     market_date: str,
 ) -> Dict[str, Any]:
-    """Write backward-compatible Excel file and lightweight frontend JSON snapshot."""
-    result[EXCEL_COLUMNS].to_excel(excel_path)
+    """Write screened-only Excel file (Option A) and full-market frontend JSON snapshot."""
+    screened_df = filter_screened_etfs(result)
+    screened_df[EXCEL_COLUMNS].to_excel(excel_path)
 
     payload = build_frontend_payload(
         result,

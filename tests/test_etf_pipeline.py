@@ -255,9 +255,223 @@ class TestPipelineWithScientificStack(unittest.TestCase):
         dumped = json.dumps(payload, allow_nan=False, ensure_ascii=False)
         self.assertIn("0050", dumped)
         self.assertFalse(payload["items"][0]["is_value"])
+        self.assertFalse(payload["items"][0]["is_beat_market"])
         self.assertTrue(payload["items"][0]["is_benchmark"])
+        self.assertEqual(payload["meta"]["schema_version"], 2)
+        self.assertEqual(payload["meta"]["qualified_count"], 1)
+        self.assertEqual(payload["meta"]["beat_market_count"], 0)
         self.assertIsNotNone(payload["meta"]["benchmark_0050"])
         self.assertIsNone(payload["items"][0]["annualized_return"])
+
+    def test_evaluate_etfs_full_market_and_split_adjusted_daily_change(self):
+        dates = self.pd.date_range("2025-06-01", periods=40, freq="B").strftime("%Y-%m-%d").tolist()
+
+        def make_df(closes, div_val=0.0):
+            return self.pd.DataFrame(
+                {
+                    "Open": closes,
+                    "High": [c * 1.01 for c in closes],
+                    "Low": [c * 0.99 for c in closes],
+                    "Close": closes,
+                    "Volume": [10000.0] * len(closes),
+                    "Amount": [c * 10000.0 for c in closes],
+                    "Dividend": [div_val if i == 15 else 0.0 for i in range(len(closes))],
+                },
+                index=dates,
+            )
+
+        # 0050.TW: steady benchmark with a 1-for-4 split at 2025-06-18 (dates[12])
+        base_raw = [100.0] * 12 + [25.0] * 28
+        base_raw[-2] = 25.0
+        base_raw[-1] = 25.5
+        df_0050 = self.fetcher.apply_split_adjustment(make_df(base_raw), "0050.TW")
+
+        # Strong winner: rallies first (positive DCA score), dips (K < 40 buy), then rallies (K > 70 sell, excess >= 10%)
+        win_closes = (
+            [10.0 + i * 0.5 for i in range(13)]
+            + [16.0 - (i + 1) * 0.45 for i in range(8)]
+            + [12.4 + (i + 1) * 0.6 for i in range(19)]
+        )
+        # Weak loser: steady decline (negative return, NOT beat market, 0 trades)
+        lose_closes = [20.0 - i * 0.25 for i in range(40)]
+
+        all_data = {
+            "0050.TW": df_0050,
+            "00999.TW": make_df(win_closes),
+            "00888.TWO": make_df(lose_closes),
+        }
+        ticker_list = self.pd.DataFrame(
+            [
+                {"證券代號": "0050.TW", "證券名稱": "元大台灣50"},
+                {"證券代號": "00999.TW", "證券名稱": "強勢測試ETF"},
+                {"證券代號": "00888.TWO", "證券名稱": "弱勢測試ETF"},
+            ]
+        ).set_index("證券代號")
+
+        res = self.metrics.evaluate_etfs(all_data, ticker_list)
+        # All 3 valid ETFs must be retained
+        self.assertEqual(set(res.index), {"0050.TW", "00999.TW", "00888.TWO"})
+        self.assertFalse(bool(res.loc["0050.TW", "勝過大盤"]))
+        self.assertTrue(bool(res.loc["00999.TW", "勝過大盤"]))
+        self.assertFalse(bool(res.loc["00888.TWO", "勝過大盤"]))
+        # Split-adjusted daily change for 0050: (25.5 - 25.0) / 25.0 * 100 = +2.0%
+        self.assertAlmostEqual(float(res.loc["0050.TW", "單日漲跌"]), 0.5, places=4)
+        self.assertAlmostEqual(float(res.loc["0050.TW", "單日漲幅(%)"]), 2.0, places=2)
+        # Verify loser's negative daily change
+        expected_lose_chg = (lose_closes[-1] - lose_closes[-2]) / lose_closes[-2] * 100.0
+        self.assertAlmostEqual(float(res.loc["00888.TWO", "單日漲幅(%)"]), round(expected_lose_chg, 2), places=2)
+
+    def test_merge_historical_state_only_tracks_beat_market(self):
+        import tempfile
+        from pathlib import Path
+
+        prev_df = self.pd.DataFrame(
+            [
+                {"ticker": "元大台灣50", "成立以來報酬": 1.0, "評分": 2, "報酬差": 0.0, "K值": 45.0, "勝率(%)": 90.0, "平均報酬率(%)": 2.0, "首次加入日期": "2026-12-20"},
+                {"ticker": "舊勝出ETF", "成立以來報酬": 0.5, "評分": 2, "報酬差": 0.2, "K值": 35.0, "勝率(%)": 85.0, "平均報酬率(%)": 3.0, "首次加入日期": "2026-12-21"},
+                {"ticker": "掉出ETF", "成立以來報酬": 0.4, "評分": 2, "報酬差": 0.15, "K值": 60.0, "勝率(%)": 80.0, "平均報酬率(%)": 2.0, "首次加入日期": self.np.nan},
+            ],
+            index=["0050.TW", "00991.TW", "00992.TW"],
+        )
+        curr_df = self.pd.DataFrame(
+            [
+                {"ticker": "元大台灣50", "成立以來報酬": 1.0, "評分": 2, "報酬差": 0.0, "K值": 44.0, "勝率(%)": 90.0, "平均報酬率(%)": 2.0, "勝過大盤": False},
+                {"ticker": "舊勝出ETF", "成立以來報酬": 0.5, "評分": 2, "報酬差": 0.2, "K值": 36.0, "勝率(%)": 85.0, "平均報酬率(%)": 3.0, "勝過大盤": True},
+                {"ticker": "新勝出ETF", "成立以來報酬": 0.6, "評分": 2, "報酬差": 0.25, "K值": 30.0, "勝率(%)": 88.0, "平均報酬率(%)": 4.0, "勝過大盤": True},
+                {"ticker": "非勝出低K", "成立以來報酬": -0.1, "評分": 0, "報酬差": -0.3, "K值": 20.0, "勝率(%)": 50.0, "平均報酬率(%)": 0.5, "勝過大盤": False},
+            ],
+            index=["0050.TW", "00991.TW", "00993.TW", "00888.TWO"],
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            excel_path = str(Path(tmpdir) / "prev.xlsx")
+            prev_df.to_excel(excel_path)
+            out, _, insert_df, remove_df = self.metrics.merge_historical_state(
+                curr_df, excel_path, "2026-12-29"
+            )
+            self.assertEqual(list(insert_df.index), ["00993.TW"])
+            self.assertEqual(list(remove_df.index), ["00992.TW"])
+            self.assertEqual(out.loc["00991.TW", "首次加入日期"], "2026-12-21")
+            self.assertEqual(out.loc["00993.TW", "首次加入日期"], "2026-12-29")
+            # Non-beat-market low-K ETF must NOT receive a 首次加入日期
+            self.assertTrue(self.pd.isna(out.loc["00888.TWO", "首次加入日期"]))
+
+    def test_export_outputs_option_a_excel_and_v2_json(self):
+        import tempfile
+        from pathlib import Path
+
+        rows = []
+        for idx, (sym, name, beat, k_val, chg) in enumerate([
+            ("0050.TW", "元大台灣50", False, 66.8, 2.19),
+            ("00991B.TW", "貝萊德A級公司債", True, 12.1, -0.25),
+            ("00878.TW", "國泰永續高股息", False, 88.5, 0.55),
+        ]):
+            rows.append({
+                "index": sym,
+                "ticker": name,
+                "成立以來報酬": 1.0 if idx < 2 else 0.1,
+                "同期大盤報酬": 1.0 if idx == 0 else 0.5,
+                "price": 50.0,
+                "單日漲跌": chg * 0.5,
+                "單日漲幅(%)": chg,
+                "K值": k_val,
+                "進場次數": 10,
+                "勝率(%)": 90.0,
+                "平均報酬率(%)": 2.0,
+                "平均持有期間": 10.0,
+                "平均成交金額": 10000000.0,
+                "首次加入日期": "2026-12-29" if beat and k_val < 50 else self.np.nan,
+                "評分": 2 if idx < 2 else 1,
+                "最大報酬率(%)": 5.0,
+                "最小報酬率(%)": -1.0,
+                "報酬差(%)": 4.0,
+                "年化報酬率": 20.0 if idx < 2 else 5.0,
+                "報酬差": 0.0 if idx == 0 else (0.15 if beat else -0.4),
+                "累計配息": 1.0,
+                "總報酬率(%)": 20.0,
+                "總進場期間": 100,
+                "p_20dma": 1.01,
+                "p_Lower_band": 1.05,
+                "20dma": 49.5,
+                "Lower_band": 47.6,
+                "成交金額": 12000000.0,
+                "勝過大盤": beat,
+            })
+        df = self.pd.DataFrame(rows).set_index("index")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            excel_path = str(Path(tmpdir) / "out.xlsx")
+            json_path = str(Path(tmpdir) / "out.json")
+            self.metrics.export_outputs(
+                df, excel_path, json_path,
+                insert_df=None, remove_df=None,
+                updated_at_tw="2026-12-29 20:51", market_date="2026-12-29",
+            )
+            # Option A: Excel holds ONLY beat-market + 0050.TW with exact 25 columns
+            ex_df = self.pd.read_excel(excel_path, index_col=0)
+            self.assertEqual(set(ex_df.index), {"0050.TW", "00991B.TW"})
+            self.assertEqual(list(ex_df.columns), config.EXCEL_COLUMNS)
+
+            # JSON holds ALL 3 ETFs with schema v2 & daily change fields
+            payload = json.loads(Path(json_path).read_text(encoding="utf-8"))
+            self.assertEqual(payload["meta"]["schema_version"], 2)
+            self.assertEqual(payload["meta"]["total_count"], 3)
+            self.assertEqual(payload["meta"]["qualified_count"], 2)
+            self.assertEqual(payload["meta"]["beat_market_count"], 1)
+            self.assertEqual(payload["meta"]["heated_count"], 0)
+            self.assertEqual(payload["meta"]["all_heated_count"], 1)
+            codes = {it["code"]: it for it in payload["items"]}
+            self.assertIn("00878.TW", codes)
+            self.assertFalse(codes["00878.TW"]["is_beat_market"])
+            self.assertAlmostEqual(codes["00878.TW"]["daily_change_pct"], 0.55)
+            self.assertTrue(codes["00991B.TW"]["is_beat_market"])
+            self.assertTrue(codes["00991B.TW"]["is_value"])
+
+    def test_notifier_defensively_excludes_non_beat_market(self):
+        df = self.pd.DataFrame(
+            [
+                {
+                    "ticker": "元大台灣50",
+                    "price": 90.80,
+                    "K值": 66.8,
+                    "評分": 2,
+                    "報酬差": 0.0,
+                    "勝率(%)": 90.8,
+                    "平均成交金額": 1.3e10,
+                    "年化報酬率": 6.0,
+                    "勝過大盤": False,
+                },
+                {
+                    "ticker": "勝出低K標的",
+                    "price": 15.10,
+                    "K值": 20.1,
+                    "評分": 2,
+                    "報酬差": 0.15,
+                    "勝率(%)": 90.0,
+                    "平均成交金額": 7e6,
+                    "年化報酬率": 54.0,
+                    "勝過大盤": True,
+                },
+                {
+                    "ticker": "非勝出過熱ETF",
+                    "price": 25.00,
+                    "K值": 92.0,
+                    "評分": 1,
+                    "報酬差": -0.2,
+                    "勝率(%)": 70.0,
+                    "平均成交金額": 5e7,
+                    "年化報酬率": 10.0,
+                    "勝過大盤": False,
+                },
+            ],
+            index=["0050.TW", "00991B.TW", "00878.TW"],
+        )
+        msgs = self.notifier.build_daily_messages(df, None, None, "2026-12-29")
+        text = "\n".join(msgs)
+        self.assertIn("候選 <code>2</code> 檔", text)
+        self.assertIn("00991B", text)
+        self.assertNotIn("00878", text)
+        self.assertIn("🔥 <b>位階升溫（0 檔）</b>", text)
 
 
 if __name__ == "__main__":
