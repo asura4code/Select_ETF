@@ -157,11 +157,12 @@ def build_daily_messages(
     else:
         scoped_df = result
 
+    beat_or_bench = (
+        ((scoped_df["評分"] == 2) & (scoped_df["報酬差"] >= EXCESS_RETURN_MIN))
+        | (scoped_df.index == BENCHMARK_TICKER)
+    )
     win_base_df = scoped_df[
-        (scoped_df.index != BENCHMARK_TICKER)
-        & (scoped_df["K值"] < K_THRESHOLD)
-        & (scoped_df["評分"] == 2)
-        & (scoped_df["報酬差"] >= EXCESS_RETURN_MIN)
+        (scoped_df["K值"] < K_THRESHOLD) & beat_or_bench
     ].sort_values(by=["年化報酬率"], ascending=False, na_position="last")
 
     heated_df = scoped_df[scoped_df["K值"] >= HEATED_K_THRESHOLD].sort_values(

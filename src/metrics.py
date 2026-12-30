@@ -190,13 +190,13 @@ def _compute_turnover_series(df_stock: pd.DataFrame) -> pd.Series:
 
 
 def _get_beat_market_mask(df: pd.DataFrame) -> pd.Series:
-    """Return boolean Series marking ETFs that satisfy all beat-market criteria (excluding 0050.TW)."""
+    """Return boolean Series marking beat-market ETFs, specially including BENCHMARK_TICKER (0050.TW)."""
     if df is None or df.empty:
         return pd.Series(dtype=bool, index=df.index if df is not None else None)
     if "勝過大盤" in df.columns:
-        return df["勝過大盤"].fillna(False).astype(bool) & (df.index != BENCHMARK_TICKER)
+        return df["勝過大盤"].fillna(False).astype(bool) | (df.index == BENCHMARK_TICKER)
 
-    mask = pd.Series(df.index != BENCHMARK_TICKER, index=df.index, dtype=bool)
+    mask = pd.Series(True, index=df.index, dtype=bool)
     if "評分" in df.columns:
         mask &= pd.to_numeric(df["評分"], errors="coerce") == 2
     else:
@@ -208,7 +208,7 @@ def _get_beat_market_mask(df: pd.DataFrame) -> pd.Series:
     for col in ("成立以來報酬", "K值", "勝率(%)", "平均報酬率(%)"):
         if col in df.columns:
             mask &= pd.to_numeric(df[col], errors="coerce") > 0
-    return mask.fillna(False)
+    return (mask | (df.index == BENCHMARK_TICKER)).fillna(False)
 
 
 def filter_screened_etfs(df: pd.DataFrame) -> pd.DataFrame:
@@ -391,22 +391,22 @@ def evaluate_etfs(
     all_df["K值"] = pd.to_numeric(all_df["K值"], errors="coerce").round(2)
     all_df["單日漲幅(%)"] = pd.to_numeric(all_df["單日漲幅(%)"], errors="coerce").round(2)
 
-    all_df["勝過大盤"] = (
-        (all_df.index != BENCHMARK_TICKER)
-        & (all_df["成立以來報酬"] > 0)
+    beat_criteria = (
+        (all_df["成立以來報酬"] > 0)
         & (all_df["評分"] == 2)
         & (all_df["K值"] > 0)
         & (all_df["勝率(%)"] > 0)
         & (all_df["平均報酬率(%)"] > 0)
         & (all_df["報酬差"] >= EXCESS_RETURN_MIN)
-    ).fillna(False)
+    )
+    all_df["勝過大盤"] = (beat_criteria | (all_df.index == BENCHMARK_TICKER)).fillna(False)
 
     result = all_df.sort_values(
         by=["平均報酬率(%)"], ascending=False, na_position="last"
     ).copy()
     print(
         f"全市場評估完成：共 {len(result)} 檔有效 ETF，"
-        f"其中符合「勝過大盤（≥ {EXCESS_RETURN_MIN * 100:.0f}%）」共 {int(result['勝過大盤'].sum())} 檔"
+        f"其中符合「勝大盤（≥ {EXCESS_RETURN_MIN * 100:.0f}%，含基準 0050）」共 {int(result['勝過大盤'].sum())} 檔"
     )
 
     return result
@@ -498,11 +498,10 @@ def _serialize_item(code: str, row: pd.Series, added_set: set) -> Dict[str, Any]
     is_benchmark = code == BENCHMARK_TICKER
     has_beat_col = "勝過大盤" in row.index and pd.notna(row.get("勝過大盤"))
     if has_beat_col:
-        is_beat_market = bool(row.get("勝過大盤")) and not is_benchmark
+        is_beat_market = bool(row.get("勝過大盤")) or is_benchmark
     else:
-        is_beat_market = (
-            (not is_benchmark)
-            and (si_ret is not None and si_ret > 0)
+        is_beat_market = is_benchmark or (
+            (si_ret is not None and si_ret > 0)
             and (score == 2)
             and (k_val is not None and k_val > 0)
             and (win_rate is not None and win_rate > 0)
@@ -510,7 +509,7 @@ def _serialize_item(code: str, row: pd.Series, added_set: set) -> Dict[str, Any]
             and (excess_ret is not None and excess_ret >= EXCESS_RETURN_MIN)
         )
 
-    # Decision 2 Option A: excludes 0050.TW (requires beat-market qualification)
+    # 0050.TW is specially included in 勝大盤 and eligible for 布局 (is_value) when K < 50
     is_value = is_beat_market and (k_val is not None) and (k_val < K_THRESHOLD)
     is_heated = (k_val is not None) and (k_val >= HEATED_K_THRESHOLD)
 
