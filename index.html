@@ -328,7 +328,7 @@
       bottom: 0;
       z-index: 40;
       height: calc(var(--bottom-nav-h) + var(--safe-bottom));
-      padding: 6px 12px var(--safe-bottom);
+      padding: 6px 12px calc(6px + var(--safe-bottom));
       background: var(--header-bg);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
@@ -1537,23 +1537,6 @@
       overscroll-behavior: none;
     }
 
-    body.sheet-locked {
-      position: fixed;
-      left: 0;
-      right: 0;
-      width: 100%;
-      overflow: hidden;
-      overscroll-behavior: none;
-      padding-top: var(--header-h);
-    }
-
-    body.sheet-locked .app-header {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-    }
-
     .sheet-backdrop {
       position: fixed;
       inset: 0;
@@ -1578,6 +1561,7 @@
       bottom: 0;
       z-index: 70;
       max-height: 88vh;
+      max-height: 88dvh;
       background: var(--surface);
       border-top-left-radius: 22px;
       border-top-right-radius: 22px;
@@ -1824,7 +1808,7 @@
     .app-footer {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 8px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 24px);
+      padding: 8px 16px 24px;
       font-size: 11px;
       color: var(--text-faint);
       text-align: center;
@@ -1947,6 +1931,56 @@
     /* ============================================================
        Responsive Breakpoints (Mobile-First)
        ============================================================ */
+    @media (max-width: 767.98px) {
+      html {
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      body {
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+        display: flex;
+        flex-direction: column;
+      }
+      .app-header {
+        position: relative;
+        top: auto;
+        flex-shrink: 0;
+        overscroll-behavior: none;
+      }
+      .app-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        overflow-y: auto;
+        overflow-x: clip;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-y: contain;
+      }
+      .bottom-nav {
+        position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
+        flex-shrink: 0;
+        overscroll-behavior: none;
+      }
+      body.sheet-locked .app-scroll {
+        overflow-y: hidden;
+        touch-action: none;
+      }
+    }
+
+    @media (max-width: 767.98px) and (display-mode: standalone) {
+      html, body {
+        height: 100vh;
+      }
+    }
+
     @media (min-width: 640px) {
       .cards-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1991,6 +2025,22 @@
       .toast {
         bottom: 24px;
       }
+      /* Desktop window scroll-lock */
+      body.sheet-locked {
+        position: fixed;
+        left: 0;
+        right: 0;
+        width: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        padding-top: var(--header-h);
+      }
+      body.sheet-locked .app-header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+      }
       /* Right-side drawer on desktop */
       .detail-sheet {
         left: auto;
@@ -1999,6 +2049,7 @@
         right: 0;
         width: 440px;
         max-height: 100vh;
+        max-height: 100dvh;
         border-radius: 20px 0 0 20px;
         transform: translateX(100%);
       }
@@ -2083,6 +2134,7 @@
     </div>
   </header>
 
+  <div class="app-scroll" id="appScroll">
   <main class="main-container">
     <div class="mobile-meta-bar">
       <span id="mobileSyncText">資料同步中...</span>
@@ -2412,6 +2464,7 @@
     </details>
     <p class="footer-disclaimer">量化回測模型僅供研究參考，不構成投資建議。資料來源：TWSE / TPEx / FinMind / Yahoo Finance。</p>
   </footer>
+  </div>
 
   <!-- Mobile Bottom Navigation -->
   <nav class="bottom-nav" aria-label="行動版底部導航">
@@ -2497,6 +2550,7 @@
         watchlist: loadWatchlist(),
         activeCode: null,
         isScrollLocked: false,
+        scrollLockMode: null,
         lockedScrollY: 0,
         toastTimer: null,
       };
@@ -3214,9 +3268,47 @@
       }
 
       /* ---------- Tabs & Hash Routing ---------- */
+      const MOBILE_SHELL_MQ = window.matchMedia('(max-width: 767.98px)');
+
+      function isMobileShell() {
+        return MOBILE_SHELL_MQ.matches;
+      }
+
+      function getScrollContainer() {
+        return isMobileShell() ? document.getElementById('appScroll') : null;
+      }
+
+      function scrollPageToTop(smooth = false) {
+        const scroller = getScrollContainer();
+        if (scroller) {
+          if (smooth && typeof scroller.scrollTo === 'function') {
+            scroller.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            scroller.scrollTop = 0;
+          }
+          if (window.scrollY !== 0 || window.scrollX !== 0) {
+            window.scrollTo(0, 0);
+          }
+          return;
+        }
+        window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+      }
+
       function setTab(tab, updateHash = true, scrollTop = true) {
         const valid = ['overview', 'explore', 'watchlist'].includes(tab) ? tab : 'overview';
+        const isSwitchingTab = state.tab !== valid;
         state.tab = valid;
+
+        if (isSwitchingTab && document.activeElement && document.activeElement !== document.body) {
+          const activePanel = document.activeElement.closest('.tab-panel');
+          if (activePanel && activePanel.id !== 'panel-' + valid) {
+            document.activeElement.blur();
+          }
+        }
+
+        if (scrollTop && isSwitchingTab) {
+          scrollPageToTop(false);
+        }
 
         ['overview', 'explore', 'watchlist'].forEach(t => {
           document.getElementById('panel-' + t).classList.toggle('hidden', t !== valid);
@@ -3233,7 +3325,7 @@
           }
         }
         if (scrollTop) {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          scrollPageToTop(!isSwitchingTab);
         }
       }
 
@@ -3291,8 +3383,18 @@
 
       function lockBodyScroll() {
         if (state.isScrollLocked) return;
+        const scroller = getScrollContainer();
+        if (scroller) {
+          state.scrollLockMode = 'shell';
+          state.lockedScrollY = scroller.scrollTop;
+          state.isScrollLocked = true;
+          document.documentElement.classList.add('sheet-locked');
+          document.body.classList.add('sheet-locked');
+          return;
+        }
         const scrollY = window.scrollY || window.pageYOffset || 0;
         const scrollbarW = window.innerWidth - document.documentElement.clientWidth;
+        state.scrollLockMode = 'window';
         state.lockedScrollY = scrollY;
         state.isScrollLocked = true;
         document.documentElement.classList.add('sheet-locked');
@@ -3307,16 +3409,23 @@
 
       function unlockBodyScroll() {
         if (!state.isScrollLocked) return;
+        const mode = state.scrollLockMode;
         const restoreY = state.lockedScrollY || 0;
         state.isScrollLocked = false;
         state.lockedScrollY = 0;
+        state.scrollLockMode = null;
         document.documentElement.classList.remove('sheet-locked');
         document.body.classList.remove('sheet-locked');
         document.body.style.top = '';
         document.body.style.paddingRight = '';
         const header = document.querySelector('.app-header');
         if (header) header.style.paddingRight = '';
-        window.scrollTo(0, restoreY);
+        if (mode === 'shell') {
+          const scroller = document.getElementById('appScroll');
+          if (scroller) scroller.scrollTop = restoreY;
+        } else {
+          window.scrollTo(0, restoreY);
+        }
       }
 
       function openDetailSheet(code) {
