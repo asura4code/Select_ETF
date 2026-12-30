@@ -385,7 +385,7 @@
     .main-container {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 16px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 28px);
+      padding: 16px 16px 16px;
     }
 
     .tab-panel {
@@ -1790,11 +1790,76 @@
       transform: translate(-50%, 0);
     }
 
-    /* Footer */
+    /* Footer & Tag Definitions Legend */
     .app-footer {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 8px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 18px);
+      padding: 8px 16px calc(var(--bottom-nav-h) + var(--safe-bottom) + 24px);
+      font-size: 11px;
+      color: var(--text-faint);
+      text-align: center;
+    }
+
+    .tag-legend {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      text-align: left;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .legend-title {
+      margin: 0 0 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .legend-item {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+    }
+
+    .legend-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .legend-desc {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+
+    .legend-note {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+    }
+
+    .footer-disclaimer {
+      margin: 0;
       font-size: 11px;
       color: var(--text-faint);
       text-align: center;
@@ -1812,6 +1877,9 @@
       }
       .detail-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .legend-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
       .table-hint {
         display: none;
@@ -1867,6 +1935,9 @@
       .cards-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 14px;
+      }
+      .legend-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
       .benchmark-bar {
         flex-direction: row;
@@ -2218,7 +2289,41 @@
   </main>
 
   <footer class="app-footer">
-    量化回測模型僅供研究參考，不構成投資建議。資料來源：TWSE / TPEx / FinMind / Yahoo Finance。
+    <section class="tag-legend" aria-label="標籤定義說明">
+      <h2 class="legend-title">標籤定義說明</h2>
+      <div class="legend-grid">
+        <div class="legend-item">
+          <div class="legend-badges"><span class="status-tag beat">勝過大盤</span></div>
+          <span class="legend-desc">成立以來定期定額含息報酬為正、累計勝過 0050 達 ≥ 10%，且 K &gt; 0、歷史波段回測勝率與平均報酬皆 &gt; 0（不含 0050 本身）；每日名單異動僅追蹤此類標的。</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-badges"><span class="status-tag value">🏆 布局</span></div>
+          <span class="legend-desc">符合「勝過大盤」資格，且最新台股慣例 KD(9,3,3) 之 K 值 &lt; 50（低檔布局位階，不含基準 0050）。</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-badges"><span class="status-tag heated">🔥 升溫</span></div>
+          <span class="legend-desc">最新台股慣例 KD(9,3,3) 之 K 值 ≥ 85（短線高檔過熱，留意調節或避免追高）。概覽頁與推播僅揭露入選標的中升溫者，探索／自選頁涵蓋全市場。</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-badges"><span class="status-tag new">✨ 新進</span></div>
+          <span class="legend-desc">相較前一個交易日歷史名單，今日新加入「勝過大盤」行列之標的。</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-badges"><span class="status-tag bench">基準</span></div>
+          <span class="legend-desc">全市場績效對照基準（0050 元大台灣50），獨立參考，不計入「勝過大盤」與「布局價值」。</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-badges"><span class="market-tag">上市</span><span class="market-tag">上櫃</span></div>
+          <span class="legend-desc">掛牌市場別：上市（TWSE，.TW）與上櫃（TPEx，.TWO），僅收錄掛牌滿 20 個交易日以上之台股 ETF。</span>
+        </div>
+      </div>
+      <div class="legend-note">
+        <span>單日漲幅（台股慣例）：</span>
+        <span><span class="mono chg-up" style="font-weight:700;">▲ 紅漲</span> / <span class="mono chg-down" style="font-weight:700;">▼ 綠跌</span> / <span class="mono chg-flat" style="font-weight:700;">0.00% 平盤</span></span>
+        <span>以還原分割後最新收盤價相較前一交易日收盤價計算。</span>
+      </div>
+    </section>
+    <p class="footer-disclaimer">量化回測模型僅供研究參考，不構成投資建議。資料來源：TWSE / TPEx / FinMind / Yahoo Finance。</p>
   </footer>
 
   <!-- Mobile Bottom Navigation -->
@@ -3020,7 +3125,7 @@
       }
 
       /* ---------- Tabs & Hash Routing ---------- */
-      function setTab(tab, updateHash = true) {
+      function setTab(tab, updateHash = true, scrollTop = true) {
         const valid = ['overview', 'explore', 'watchlist'].includes(tab) ? tab : 'overview';
         state.tab = valid;
 
@@ -3038,7 +3143,9 @@
             history.replaceState(null, '', targetHash);
           }
         }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (scrollTop) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
       }
 
       function applyHashRoute() {
@@ -3266,7 +3373,7 @@
         renderOverview();
         renderExplore();
         renderWatchlist();
-        setTab(state.tab, false);
+        setTab(state.tab, false, false);
       }
 
       /* ---------- Event Wiring ---------- */
