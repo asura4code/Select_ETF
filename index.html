@@ -1353,7 +1353,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-sm);
-      overflow: hidden;
+      overflow: visible;
     }
 
     .table-hint {
@@ -1362,11 +1362,62 @@
       color: var(--text-muted);
       background: var(--surface-subtle);
       border-bottom: 1px solid var(--border);
+      border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
     }
 
     .table-scroll {
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
+      border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+    }
+
+    .table-sticky-head {
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      height: 0;
+      overflow: visible;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    .table-sticky-head.is-stuck {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .table-sticky-head-scroll {
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border-strong);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      will-change: transform;
+    }
+
+    html[data-theme="light"] .table-sticky-head-scroll {
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    }
+
+    table.sticky-head-table {
+      table-layout: fixed;
+      border-collapse: collapse;
+    }
+
+    .sticky-head-table thead th {
+      position: static;
+      border-bottom: 0;
+    }
+
+    .sticky-head-table thead th.sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 3;
+      background: var(--surface-subtle);
+      box-shadow: 1px 0 0 var(--border);
     }
 
     table.data-table {
@@ -1377,9 +1428,6 @@
     }
 
     .data-table thead th {
-      position: sticky;
-      top: 0;
-      z-index: 2;
       background: var(--surface-subtle);
       color: var(--text-muted);
       font-size: 11px;
@@ -1997,9 +2045,15 @@
       .table-hint {
         display: none;
       }
+      .table-scroll {
+        border-radius: calc(var(--radius-lg) - 1px);
+      }
     }
 
     @media (min-width: 768px) {
+      .table-sticky-head {
+        top: var(--header-h);
+      }
       .header-nav {
         display: inline-flex;
       }
@@ -2376,9 +2430,16 @@
       <!-- Table View -->
       <div id="exploreTableWrap" class="table-wrap hidden">
         <div class="table-hint">左右滑動檢視完整欄位 · 點選表頭排序 · 點選列檢視詳情</div>
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
+        <div id="stickyTableHead" class="table-sticky-head" aria-hidden="true">
+          <div class="table-sticky-head-scroll no-scrollbar" id="stickyTableHeadScroll">
+            <table class="data-table sticky-head-table" id="stickyHeadTable">
+              <thead id="stickyTableThead"></thead>
+            </table>
+          </div>
+        </div>
+        <div class="table-scroll" id="exploreTableScroll">
+          <table class="data-table" id="exploreDataTable">
+            <thead id="exploreTableThead">
               <tr>
                 <th class="sticky-col left" data-sort="display_code">名稱 / 代號<span class="sort-arrow" id="arrow-display_code"></span></th>
                 <th data-sort="price">現價<span class="sort-arrow" id="arrow-price"></span></th>
@@ -3157,6 +3218,109 @@
         return list;
       }
 
+      /* ---------- Sticky Explore Table Header ---------- */
+      function buildStickyTableHeader() {
+        const srcRow = document.querySelector('#exploreTableThead tr');
+        const dstThead = document.getElementById('stickyTableThead');
+        if (!srcRow || !dstThead) return;
+        const cloneRow = srcRow.cloneNode(true);
+        cloneRow.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        dstThead.innerHTML = '';
+        dstThead.appendChild(cloneRow);
+        updateSortArrows();
+      }
+
+      function updateSortArrows() {
+        document.querySelectorAll('#exploreTableWrap thead th[data-sort]').forEach(th => {
+          const arrow = th.querySelector('.sort-arrow');
+          if (!arrow) return;
+          const col = th.dataset.sort;
+          arrow.textContent = state.sortCol === col ? (state.sortAsc ? '▲' : '▼') : '';
+        });
+      }
+
+      function updateStickyTableHeaderState() {
+        if (state.isScrollLocked) return;
+        const panelExplore = document.getElementById('panel-explore');
+        const tableWrap = document.getElementById('exploreTableWrap');
+        const stickyHead = document.getElementById('stickyTableHead');
+        const stickyScroll = document.getElementById('stickyTableHeadScroll');
+        const srcThead = document.getElementById('exploreTableThead');
+        const tableScroll = document.getElementById('exploreTableScroll');
+        if (!panelExplore || !tableWrap || !stickyHead || !stickyScroll || !srcThead || !tableScroll) return;
+
+        if (panelExplore.classList.contains('hidden') || tableWrap.classList.contains('hidden')) {
+          stickyHead.classList.remove('is-stuck');
+          stickyScroll.style.transform = '';
+          return;
+        }
+
+        const scroller = getScrollContainer();
+        const headerEl = document.querySelector('.app-header');
+        const stickyTop = scroller
+          ? scroller.getBoundingClientRect().top
+          : (headerEl ? headerEl.getBoundingClientRect().bottom : 60);
+
+        const theadRect = srcThead.getBoundingClientRect();
+        const wrapRect = tableWrap.getBoundingClientRect();
+        const headH = theadRect.height || 0;
+        const shouldStick = headH > 0 && theadRect.top <= stickyTop + 0.5 && wrapRect.bottom > stickyTop;
+
+        if (shouldStick) {
+          const wasStuck = stickyHead.classList.contains('is-stuck');
+          if (!wasStuck) {
+            stickyHead.classList.add('is-stuck');
+            stickyScroll.scrollLeft = tableScroll.scrollLeft;
+          }
+          const pushUp = wrapRect.bottom < stickyTop + headH ? wrapRect.bottom - stickyTop - headH : 0;
+          stickyScroll.style.transform = pushUp < 0 ? `translate3d(0, ${pushUp.toFixed(1)}px, 0)` : '';
+        } else {
+          stickyHead.classList.remove('is-stuck');
+          stickyScroll.style.transform = '';
+        }
+      }
+
+      function syncStickyTableHeader() {
+        const panelExplore = document.getElementById('panel-explore');
+        const tableWrap = document.getElementById('exploreTableWrap');
+        const srcTable = document.getElementById('exploreDataTable');
+        const dstTable = document.getElementById('stickyHeadTable');
+        const srcThead = document.getElementById('exploreTableThead');
+        const dstThead = document.getElementById('stickyTableThead');
+        const tableScroll = document.getElementById('exploreTableScroll');
+        const stickyScroll = document.getElementById('stickyTableHeadScroll');
+        if (!panelExplore || !tableWrap || !srcTable || !dstTable || !srcThead || !dstThead || !tableScroll || !stickyScroll) return;
+
+        if (panelExplore.classList.contains('hidden') || tableWrap.classList.contains('hidden')) {
+          updateStickyTableHeaderState();
+          return;
+        }
+
+        let srcThs = srcThead.querySelectorAll('th');
+        let dstThs = dstThead.querySelectorAll('th');
+        if (srcThs.length !== dstThs.length) {
+          buildStickyTableHeader();
+          dstThs = dstThead.querySelectorAll('th');
+        }
+
+        const tableW = srcTable.getBoundingClientRect().width;
+        if (tableW <= 0) return;
+
+        const tableWStr = `${tableW.toFixed(2)}px`;
+        dstTable.style.width = tableWStr;
+        dstTable.style.minWidth = tableWStr;
+
+        for (let i = 0; i < srcThs.length && i < dstThs.length; i++) {
+          const wStr = `${srcThs[i].getBoundingClientRect().width.toFixed(2)}px`;
+          dstThs[i].style.width = wStr;
+          dstThs[i].style.minWidth = wStr;
+          dstThs[i].style.maxWidth = wStr;
+        }
+
+        stickyScroll.scrollLeft = tableScroll.scrollLeft;
+        updateStickyTableHeaderState();
+      }
+
       function renderExplore() {
         const newCount = state.items.filter(it => it.is_new).length;
         document.getElementById('chipCount-all').textContent = state.items.length;
@@ -3174,11 +3338,7 @@
         document.getElementById('sortSelect').value = state.sortCol;
         document.getElementById('sortDirBtn').textContent = state.sortAsc ? '升冪 ▲' : '降冪 ▼';
 
-        const cols = ['display_code', 'price', 'daily_change_pct', 'k', 'avg_return', 'annualized_return', 'avg_turnover_20d', 'trades', 'win_rate', 'excess_return', 'first_added_date'];
-        cols.forEach(c => {
-          const el = document.getElementById('arrow-' + c);
-          if (el) el.textContent = state.sortCol === c ? (state.sortAsc ? '▲' : '▼') : '';
-        });
+        updateSortArrows();
 
         const list = getExploreList();
         document.getElementById('exploreCountText').textContent = `${list.length} 檔`;
@@ -3196,6 +3356,7 @@
           const empty = `<div class="empty-state" style="grid-column:1/-1;"><p class="empty-state-title">沒有符合條件的標的</p><p class="empty-state-desc">試著放寬搜尋關鍵字或進階篩選門檻。</p></div>`;
           cardsEl.innerHTML = empty;
           tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--text-muted);">沒有符合條件的標的</td></tr>`;
+          requestAnimationFrame(syncStickyTableHeader);
           return;
         }
 
@@ -3234,6 +3395,8 @@
             </tr>
           `;
         }).join('');
+
+        requestAnimationFrame(syncStickyTableHeader);
       }
 
       /* ---------- Render Watchlist ---------- */
@@ -3327,6 +3490,7 @@
         if (scrollTop) {
           scrollPageToTop(!isSwitchingTab);
         }
+        requestAnimationFrame(syncStickyTableHeader);
       }
 
       function applyHashRoute() {
@@ -3426,6 +3590,7 @@
         } else {
           window.scrollTo(0, restoreY);
         }
+        requestAnimationFrame(updateStickyTableHeaderState);
       }
 
       function openDetailSheet(code) {
@@ -3726,13 +3891,13 @@
         renderExplore();
       });
 
-      document.querySelectorAll('.data-table thead th[data-sort]').forEach(th => {
-        th.addEventListener('click', () => {
-          const col = th.dataset.sort;
-          if (state.sortCol === col) state.sortAsc = !state.sortAsc;
-          else { state.sortCol = col; state.sortAsc = col === 'display_code'; }
-          renderExplore();
-        });
+      document.getElementById('exploreTableWrap').addEventListener('click', (e) => {
+        const th = e.target.closest('thead th[data-sort]');
+        if (!th) return;
+        const col = th.dataset.sort;
+        if (state.sortCol === col) state.sortAsc = !state.sortAsc;
+        else { state.sortCol = col; state.sortAsc = col === 'display_code'; }
+        renderExplore();
       });
 
       const advToggleBtn = document.getElementById('advToggleBtn');
@@ -3740,6 +3905,7 @@
       advToggleBtn.addEventListener('click', () => {
         const hidden = advPanel.classList.toggle('hidden');
         advToggleBtn.setAttribute('aria-expanded', String(!hidden));
+        requestAnimationFrame(updateStickyTableHeaderState);
       });
 
       ['filterKD', 'filterExcess', 'filterTrades', 'filterTurnover'].forEach(id => {
@@ -3797,6 +3963,46 @@
         if (state.activeCode) toggleStar(state.activeCode);
       });
 
+      // Bidirectional horizontal scroll sync between table body and sticky header
+      const exploreTableScroll = document.getElementById('exploreTableScroll');
+      const stickyTableHeadScroll = document.getElementById('stickyTableHeadScroll');
+      let hSyncLock = null;
+      if (exploreTableScroll && stickyTableHeadScroll) {
+        exploreTableScroll.addEventListener('scroll', () => {
+          if (hSyncLock === 'head') return;
+          hSyncLock = 'body';
+          stickyTableHeadScroll.scrollLeft = exploreTableScroll.scrollLeft;
+          requestAnimationFrame(() => { if (hSyncLock === 'body') hSyncLock = null; });
+        }, { passive: true });
+        stickyTableHeadScroll.addEventListener('scroll', () => {
+          if (hSyncLock === 'body') return;
+          hSyncLock = 'head';
+          exploreTableScroll.scrollLeft = stickyTableHeadScroll.scrollLeft;
+          requestAnimationFrame(() => { if (hSyncLock === 'head') hSyncLock = null; });
+        }, { passive: true });
+      }
+
+      window.addEventListener('scroll', updateStickyTableHeaderState, { passive: true });
+      const appScrollEl = document.getElementById('appScroll');
+      if (appScrollEl) {
+        appScrollEl.addEventListener('scroll', updateStickyTableHeaderState, { passive: true });
+      }
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const tableResizeObserver = new ResizeObserver(() => {
+          requestAnimationFrame(syncStickyTableHeader);
+        });
+        const srcTableEl = document.getElementById('exploreDataTable');
+        if (srcTableEl) tableResizeObserver.observe(srcTableEl);
+        if (exploreTableScroll) tableResizeObserver.observe(exploreTableScroll);
+      }
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          requestAnimationFrame(syncStickyTableHeader);
+        });
+      }
+
       window.addEventListener('resize', () => {
         if (!state.userPickedView) {
           const next = window.innerWidth < 768 ? 'card' : 'table';
@@ -3805,11 +4011,13 @@
             if (state.items.length) renderExplore();
           }
         }
+        requestAnimationFrame(syncStickyTableHeader);
       });
 
       window.addEventListener('hashchange', applyHashRoute);
 
       // Initialize theme icons & boot
+      buildStickyTableHeader();
       applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
       applyHashRoute();
       loadData(false);
