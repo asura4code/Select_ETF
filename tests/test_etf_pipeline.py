@@ -222,7 +222,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
                 {
                     "ticker": "元大台灣50",
                     "price": 89.25,
-                    "K值": 30.0,  # Even with K<50, 0050.TW MUST NOT be in is_value!
+                    "K值": 30.0,  # 0050.TW gets special 勝大盤 tag and qualifies for 布局 when K<50
                     "評分": 2,
                     "成立以來報酬": 1.0,
                     "同期大盤報酬": 1.0,
@@ -254,14 +254,25 @@ class TestPipelineWithScientificStack(unittest.TestCase):
         )
         dumped = json.dumps(payload, allow_nan=False, ensure_ascii=False)
         self.assertIn("0050", dumped)
-        self.assertFalse(payload["items"][0]["is_value"])
-        self.assertFalse(payload["items"][0]["is_beat_market"])
+        self.assertTrue(payload["items"][0]["is_value"])
+        self.assertTrue(payload["items"][0]["is_beat_market"])
         self.assertTrue(payload["items"][0]["is_benchmark"])
         self.assertEqual(payload["meta"]["schema_version"], 2)
         self.assertEqual(payload["meta"]["qualified_count"], 1)
-        self.assertEqual(payload["meta"]["beat_market_count"], 0)
+        self.assertEqual(payload["meta"]["beat_market_count"], 1)
+        self.assertEqual(payload["meta"]["value_count"], 1)
         self.assertIsNotNone(payload["meta"]["benchmark_0050"])
         self.assertIsNone(payload["items"][0]["annualized_return"])
+
+        # When 0050.TW has K >= 50, it keeps 勝大盤 tag but is NOT in 布局 (is_value=False)
+        df_high_k = df.copy()
+        df_high_k.loc["0050.TW", "K值"] = 66.8
+        payload_high_k = self.metrics.build_frontend_payload(
+            df_high_k, None, None, updated_at_tw="2026-12-29 20:51", market_date="2026-12-29"
+        )
+        self.assertTrue(payload_high_k["items"][0]["is_beat_market"])
+        self.assertFalse(payload_high_k["items"][0]["is_value"])
+        self.assertEqual(payload_high_k["meta"]["value_count"], 0)
 
     def test_evaluate_etfs_full_market_and_split_adjusted_daily_change(self):
         dates = self.pd.date_range("2025-06-01", periods=40, freq="B").strftime("%Y-%m-%d").tolist()
@@ -311,7 +322,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
         res = self.metrics.evaluate_etfs(all_data, ticker_list)
         # All 3 valid ETFs must be retained
         self.assertEqual(set(res.index), {"0050.TW", "00999.TW", "00888.TWO"})
-        self.assertFalse(bool(res.loc["0050.TW", "勝過大盤"]))
+        self.assertTrue(bool(res.loc["0050.TW", "勝過大盤"]))
         self.assertTrue(bool(res.loc["00999.TW", "勝過大盤"]))
         self.assertFalse(bool(res.loc["00888.TWO", "勝過大盤"]))
         # Split-adjusted daily change for 0050: (25.5 - 25.0) / 25.0 * 100 = +2.0%
@@ -335,7 +346,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
         )
         curr_df = self.pd.DataFrame(
             [
-                {"ticker": "元大台灣50", "成立以來報酬": 1.0, "評分": 2, "報酬差": 0.0, "K值": 44.0, "勝率(%)": 90.0, "平均報酬率(%)": 2.0, "勝過大盤": False},
+                {"ticker": "元大台灣50", "成立以來報酬": 1.0, "評分": 2, "報酬差": 0.0, "K值": 44.0, "勝率(%)": 90.0, "平均報酬率(%)": 2.0, "勝過大盤": True},
                 {"ticker": "舊勝出ETF", "成立以來報酬": 0.5, "評分": 2, "報酬差": 0.2, "K值": 36.0, "勝率(%)": 85.0, "平均報酬率(%)": 3.0, "勝過大盤": True},
                 {"ticker": "新勝出ETF", "成立以來報酬": 0.6, "評分": 2, "報酬差": 0.25, "K值": 30.0, "勝率(%)": 88.0, "平均報酬率(%)": 4.0, "勝過大盤": True},
                 {"ticker": "非勝出低K", "成立以來報酬": -0.1, "評分": 0, "報酬差": -0.3, "K值": 20.0, "勝率(%)": 50.0, "平均報酬率(%)": 0.5, "勝過大盤": False},
@@ -351,6 +362,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
             )
             self.assertEqual(list(insert_df.index), ["00993.TW"])
             self.assertEqual(list(remove_df.index), ["00992.TW"])
+            self.assertEqual(out.loc["0050.TW", "首次加入日期"], "2026-12-20")
             self.assertEqual(out.loc["00991.TW", "首次加入日期"], "2026-12-21")
             self.assertEqual(out.loc["00993.TW", "首次加入日期"], "2026-12-29")
             # Non-beat-market low-K ETF must NOT receive a 首次加入日期
@@ -362,7 +374,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
 
         rows = []
         for idx, (sym, name, beat, k_val, chg) in enumerate([
-            ("0050.TW", "元大台灣50", False, 66.8, 2.19),
+            ("0050.TW", "元大台灣50", True, 66.8, 2.19),
             ("00991B.TW", "貝萊德A級公司債", True, 12.1, -0.25),
             ("00878.TW", "國泰永續高股息", False, 88.5, 0.55),
         ]):
@@ -417,13 +429,16 @@ class TestPipelineWithScientificStack(unittest.TestCase):
             self.assertEqual(payload["meta"]["schema_version"], 2)
             self.assertEqual(payload["meta"]["total_count"], 3)
             self.assertEqual(payload["meta"]["qualified_count"], 2)
-            self.assertEqual(payload["meta"]["beat_market_count"], 1)
+            self.assertEqual(payload["meta"]["beat_market_count"], 2)
+            self.assertEqual(payload["meta"]["value_count"], 1)
             self.assertEqual(payload["meta"]["heated_count"], 0)
             self.assertEqual(payload["meta"]["all_heated_count"], 1)
             codes = {it["code"]: it for it in payload["items"]}
             self.assertIn("00878.TW", codes)
             self.assertFalse(codes["00878.TW"]["is_beat_market"])
             self.assertAlmostEqual(codes["00878.TW"]["daily_change_pct"], 0.55)
+            self.assertTrue(codes["0050.TW"]["is_beat_market"])
+            self.assertFalse(codes["0050.TW"]["is_value"])
             self.assertTrue(codes["00991B.TW"]["is_beat_market"])
             self.assertTrue(codes["00991B.TW"]["is_value"])
 
@@ -439,7 +454,7 @@ class TestPipelineWithScientificStack(unittest.TestCase):
                     "勝率(%)": 90.8,
                     "平均成交金額": 1.3e10,
                     "年化報酬率": 6.0,
-                    "勝過大盤": False,
+                    "勝過大盤": True,
                 },
                 {
                     "ticker": "勝出低K標的",
@@ -469,9 +484,19 @@ class TestPipelineWithScientificStack(unittest.TestCase):
         msgs = self.notifier.build_daily_messages(df, None, None, "2026-12-29")
         text = "\n".join(msgs)
         self.assertIn("候選 <code>2</code> 檔", text)
+        self.assertIn("🏆 <b>布局價值（1 檔）</b>", text)
         self.assertIn("00991B", text)
         self.assertNotIn("00878", text)
         self.assertIn("🔥 <b>位階升溫（0 檔）</b>", text)
+
+        # When 0050.TW has K < 50, it is eligible and appears in 布局價值
+        df_low_k = df.copy()
+        df_low_k.loc["0050.TW", "K值"] = 35.0
+        msgs_low_k = self.notifier.build_daily_messages(df_low_k, None, None, "2026-12-29")
+        text_low_k = "\n".join(msgs_low_k)
+        self.assertIn("🏆 <b>布局價值（2 檔）</b>", text_low_k)
+        self.assertIn("0050", text_low_k)
+        self.assertNotIn("00878", text_low_k)
 
 
 if __name__ == "__main__":

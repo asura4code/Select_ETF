@@ -2127,7 +2127,7 @@
         <button type="button" class="kpi-card" id="kpiQualifiedBtn">
           <div class="kpi-label"><span>入選標的數</span><span>→</span></div>
           <div class="kpi-value" id="kpiTotal">--</div>
-          <div class="kpi-hint">同期勝過 ≥ 10% 或基準 0050</div>
+          <div class="kpi-hint">同期勝過或齊平0050</div>
         </button>
         <button type="button" class="kpi-card" id="kpiAllEtfBtn">
           <div class="kpi-label"><span>ETF總數</span><span>→</span></div>
@@ -2137,7 +2137,7 @@
         <button type="button" class="kpi-card" id="kpiValueBtn">
           <div class="kpi-label"><span>🏆 布局價值</span><span>→</span></div>
           <div class="kpi-value emerald" id="kpiValue">--</div>
-          <div class="kpi-hint">K &lt; 50 且勝 0050 ≥ 10%</div>
+          <div class="kpi-hint">K &lt; 50 且勝大盤（含 0050）</div>
         </button>
         <button type="button" class="kpi-card" id="kpiHeatedBtn">
           <div class="kpi-label"><span>🔥 位階升溫</span><span>→</span></div>
@@ -2154,7 +2154,7 @@
             <span class="mono" style="font-weight:700;color:var(--accent);" id="bmCode">0050</span>
             <span class="benchmark-name" id="bmName">元大台灣50</span>
           </div>
-          <span class="benchmark-note">獨立基準，不計入「布局價值」</span>
+          <span class="benchmark-note">市場基準，具「勝大盤」標籤與「布局」資格</span>
         </div>
         <div class="benchmark-metrics">
           <div class="bm-item">
@@ -2184,7 +2184,7 @@
             <h2 class="section-title">🏆 布局價值標的</h2>
             <span class="count-tag emerald" id="valueCountTag">0 檔</span>
           </div>
-          <span class="section-desc">K值 &lt; 50 且勝 0050 ≥ 10%</span>
+          <span class="section-desc">勝大盤標的（含 0050）且 K值 &lt; 50</span>
         </div>
         <div class="cards-grid" id="valueCards"></div>
       </div>
@@ -2380,11 +2380,11 @@
         <div class="legend-grid">
           <div class="legend-item">
             <div class="legend-badges"><span class="status-tag beat">勝大盤</span></div>
-            <span class="legend-desc">成立以來定期定額含息報酬為正、累計勝過 0050 達 ≥ 10%，且 K &gt; 0、歷史波段回測勝率與平均報酬皆 &gt; 0（不含 0050 本身）；每日名單異動僅追蹤此類標的。</span>
+            <span class="legend-desc">成立以來定期定額含息報酬為正、累計勝過 0050 達 ≥ 10%，且 K &gt; 0、歷史波段回測勝率與平均報酬皆 &gt; 0；另特別納入基準 0050 給予此標籤。每日名單異動僅追蹤勝大盤標的。</span>
           </div>
           <div class="legend-item">
             <div class="legend-badges"><span class="status-tag value">🏆 布局</span></div>
-            <span class="legend-desc">符合「勝大盤」資格，且最新台股慣例 KD(9,3,3) 之 K 值 &lt; 50（低檔布局位階，不含基準 0050）。</span>
+            <span class="legend-desc">符合「勝大盤」資格（含基準 0050），且最新台股慣例 KD(9,3,3) 之 K 值 &lt; 50（低檔布局位階）。</span>
           </div>
           <div class="legend-item">
             <div class="legend-badges"><span class="status-tag heated">🔥 升溫</span></div>
@@ -2396,7 +2396,7 @@
           </div>
           <div class="legend-item">
             <div class="legend-badges"><span class="status-tag bench">基準</span></div>
-            <span class="legend-desc">全市場績效對照基準（0050 元大台灣50），獨立參考，不計入「勝大盤」與「布局價值」。</span>
+            <span class="legend-desc">全市場績效對照基準（0050 元大台灣50），屬特殊存在，額外擁有「勝大盤」標籤，且於 K &lt; 50 時同樣具備「布局」資格。</span>
           </div>
           <div class="legend-item">
             <div class="legend-badges"><span class="market-tag">上市</span><span class="market-tag">上櫃</span></div>
@@ -2642,7 +2642,7 @@
       /* ---------- Data Loading (JSON Fast Path + Lazy Excel Fallback) ---------- */
       function computeBeatMarket(item) {
         const isBm = Boolean(item.is_benchmark || item.code === '0050.TW');
-        if (isBm) return false;
+        if (isBm) return true;
         const si = toNum(item.since_inception_return);
         const score = Math.round(toNum(item.score) ?? 0);
         const k = toNum(item.k);
@@ -2673,9 +2673,9 @@
           k: kVal,
           is_benchmark: isBenchmark,
         };
-        const isBeat = typeof raw?.is_beat_market === 'boolean'
-          ? (raw.is_beat_market && !isBenchmark)
-          : computeBeatMarket(base);
+        const isBeat = isBenchmark
+          ? true
+          : (typeof raw?.is_beat_market === 'boolean' ? raw.is_beat_market : computeBeatMarket(base));
         base.is_beat_market = isBeat;
         base.is_value = isBeat && kVal !== null && kVal < 50;
         base.is_heated = kVal !== null && kVal >= 85;
@@ -2724,7 +2724,7 @@
         };
         const isBeat = computeBeatMarket(item);
         item.is_beat_market = isBeat;
-        // Decision 2 Option A: excludes 0050.TW
+        // 0050.TW is specially included in 勝大盤 and eligible for 布局
         item.is_value = isBeat && kVal !== null && kVal < 50;
         item.is_heated = kVal !== null && kVal >= 85;
         return item;
