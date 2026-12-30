@@ -29,7 +29,12 @@ from src.fetcher import (
     fetch_all_etf_data,
     fetch_all_etf_tickers,
 )
-from src.metrics import evaluate_etfs, export_outputs, merge_historical_state
+from src.metrics import (
+    evaluate_etfs,
+    export_outputs,
+    filter_screened_etfs,
+    merge_historical_state,
+)
 from src.notifier import (
     build_daily_messages,
     build_dashboard_keyboard,
@@ -154,7 +159,8 @@ def run_pipeline(dry_run_tg: bool = False) -> int:
         _notify_failure(today_str, stage, str(exc), dry_run_tg=dry_run_tg)
         return 1
 
-    messages = build_daily_messages(result, insert_df, remove_df, today_str)
+    screened_result = filter_screened_etfs(result)
+    messages = build_daily_messages(screened_result, insert_df, remove_df, today_str)
     keyboard = build_dashboard_keyboard()
 
     if dry_run_tg:
