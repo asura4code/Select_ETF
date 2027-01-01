@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema_version": 2,
-    "updated_at_tw": "2026-12-31 20:37",
+    "updated_at_tw": "2027-01-01 20:58",
     "market_date": "2026-12-31",
     "total_count": 369,
     "qualified_count": 20,
@@ -54,25 +54,8 @@
       "is_new": false,
       "is_benchmark": true
     },
-    "added": [
-      {
-        "code": "00875.TW",
-        "display_code": "00875",
-        "name": "國泰網路資安"
-      },
-      {
-        "code": "00881.TW",
-        "display_code": "00881",
-        "name": "國泰台灣科技龍頭"
-      }
-    ],
-    "removed": [
-      {
-        "code": "009823.TWO",
-        "display_code": "009823",
-        "name": "群益S&P500"
-      }
-    ]
+    "added": [],
+    "removed": []
   },
   "items": [
     {
@@ -3032,7 +3015,7 @@
       "is_beat_market": true,
       "is_value": false,
       "is_heated": true,
-      "is_new": true,
+      "is_new": false,
       "is_benchmark": false
     },
     {
@@ -3291,7 +3274,7 @@
       "is_beat_market": true,
       "is_value": false,
       "is_heated": false,
-      "is_new": true,
+      "is_new": false,
       "is_benchmark": false
     },
     {
@@ -4265,17 +4248,17 @@
       "daily_change_pct": -0.48,
       "daily_change": -0.12,
       "k": 66.04,
-      "score": 1,
-      "since_inception_return": 0.142005,
+      "score": 0,
+      "since_inception_return": -0.142358,
       "benchmark_return": 3.997952,
-      "excess_return": -3.855947,
-      "cumulative_dividend": 16.285,
+      "excess_return": -4.14031,
+      "cumulative_dividend": 5.47,
       "avg_turnover_20d": 199322081.55,
       "latest_turnover": 38875997.0,
       "trades": 1209,
-      "win_rate": 88.83,
+      "win_rate": 88.75,
       "avg_return": 2.22,
-      "total_return": 2686.37,
+      "total_return": 2678.06,
       "annualized_return": 7.46,
       "max_return": 11.49,
       "min_return": -7.24,
